@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RemoteStream, RemoteStreamCarrierError } from '../../tests/gateway-runtime.mjs'
-import type {ClientRemote} from '@deepseek-ai/dsh-api-gateway/client'
+import { RemoteStream, RemoteStreamCarrierError, type ClientRemote } from '@deepseek-ai/dsh-api-gateway/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { startNotifications } from '../src/client/notifications.ts'
 import type { AppCardNotificationFrame, MachineId } from '../src/types.ts'

@@ -15,6 +15,7 @@ import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import SkillRegistry, { renderSkillContent } from '@deepseek-ai/dsh-skill'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -52,6 +53,7 @@ async function boot() {
     ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-session', SessionStore],
     ['@deepseek-ai/dsh-session-projection', SessionProjections],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt], ['@deepseek-ai/dsh-tools', ToolRuntime],
+    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
     ['@deepseek-ai/dsh-skill', SkillRegistry], ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop], ['@deepseek-ai/dsh-subprocess-local', LocalSubprocess],
     ['@deepseek-ai/dsh-user-questions', UserQuestions], ['dsh-control-studio/machines', MachineManagement],
@@ -80,10 +82,12 @@ async function boot() {
     return { answers: [{ id: question.id, selected: [approve ? question.options?.[0]?.label ?? '' : '不发布'] }] }
   })
   const call = async (name: string, args: unknown) => {
-    const result = await ctx.tools.execute({
-      callId: ToolCallId(randomUUID()), name, arguments: args,
+    const batch = await ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: ToolCallId(randomUUID()), name, arguments: JSON.stringify(args) }],
       agent: handle.agent, signal: new AbortController().signal,
     })
+    const result = batch.results[0]?.result
+    if (!result) throw new Error(`Missing tool result for ${name}`)
     if (result.isError) throw new Error(result.error.message)
     const text = result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
     return JSON.parse(text) as Record<string, unknown>

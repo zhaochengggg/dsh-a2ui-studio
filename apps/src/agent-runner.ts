@@ -64,12 +64,6 @@ export class AppAgentRunner {
       agentOptions: this.agentOptions,
       signal,
       setup: async (scope) => {
-        if (this.agentOptions.provider !== undefined && this.agentOptions.model !== undefined) {
-          installModelSelection(scope, {
-            current: { provider: this.agentOptions.provider, model: this.agentOptions.model },
-            assembled: undefined,
-          })
-        }
         scope.on('agent/pre-step', async (payload, next) => {
           if (payload.messages.length === 0 && claimed) return next()
           const message = payload.messages[0]
@@ -82,8 +76,26 @@ export class AppAgentRunner {
           admitted.resolve()
           return next()
         })
-        const setup = scope.inject(['tools'], (toolCtx) => {
-          toolCtx.tools.presentAs('native')
+        const setup = scope.inject(['tools'], async (toolCtx) => {
+          const tools = toolCtx.tools as typeof toolCtx.tools & { presentAs?: (mode: 'native') => void }
+          const { provider, model } = this.agentOptions
+          if (typeof tools.setExecutor === 'function') {
+            if (provider !== undefined && model !== undefined) installModelSelection(scope)
+            // The new host selects an executor independently of the tool registry.
+            // Install native execution only for this agent, even if the parent uses PTC.
+            const { NativeToolExecutor } = await import('@deepseek-ai/dsh-tool-executor-native')
+            tools.setExecutor(new NativeToolExecutor(toolCtx))
+          } else if (typeof tools.presentAs === 'function') {
+            if (provider !== undefined && model !== undefined) {
+              // Pre-0.2.2 projects the selected provider and model from an explicit state record.
+              Reflect.apply(installModelSelection, undefined, [scope, {
+                current: { provider, model }, assembled: undefined,
+              }])
+            }
+            tools.presentAs('native')
+          } else {
+            throw new AppCardError('TOOL_EXECUTOR_UNAVAILABLE', 'No compatible native executor is available for this application task')
+          }
           toolCtx.tools.restrict({ allow: [] })
           toolCtx.tools.guard(exec => ['app_operation', 'app_result'].includes(exec.name)
             ? undefined
