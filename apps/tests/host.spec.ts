@@ -23,7 +23,7 @@ import UserQuestions from '@deepseek-ai/dsh-user-questions'
 import type { AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import MachineManagement from '../../machines/index.mjs'
 import AppCards from '../src/index.ts'
-import type { CardDeclaration, MachineId, RunRecord } from '../src/types.ts'
+import type { CardDeclaration, ExecOperation, MachineId, RunRecord } from '../src/types.ts'
 
 const execute = promisify(execFile)
 const cleanups: (() => Promise<void>)[] = []
@@ -180,6 +180,29 @@ describe('application cards through real Loader composition', () => {
     })).rejects.toThrow('stale')
   }, 30000)
 
+  it('asks for one changed write, publishes without running it, and leaves observations out of the question', async () => {
+    const { ctx, candidate, call, directory, requests } = await boot()
+    const marker = join(directory, 'not-run-on-publication')
+    const write: ExecOperation = { ...candidate.operations.say as ExecOperation, effect: 'change', program: {
+      kind: 'argv', executable: 'node',
+      args: [{ literal: '-e' }, { literal: 'require("node:fs").writeFileSync(process.argv[1], "ran")' }, { literal: marker }],
+    } }
+    const declaration: CardDeclaration = { ...candidate, operations: { ...candidate.operations, write }, actions: {
+      ...candidate.actions, write: { ...candidate.actions.say!, label: '写入测试文件', operation: 'write' },
+    } }
+    const proposal = await call('app_cards_propose', { declaration_json: JSON.stringify(declaration), expected_revision: 0, ask_ref: 'Add write control' })
+    expect(requests).toHaveLength(0)
+    await call('app_cards_publish', { proposal_id: proposal['proposalId'] })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.questions[0]?.detail).toMatch(/写入测试文件[\s\S]*writeFileSync/)
+    expect(requests[0]?.questions[0]?.detail).not.toMatch(/process\.stdout|additionalProperties|执行摘要/)
+    await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    const result = await ctx.appCards.invoke(candidate.machineId, 1, 'write', {}, randomUUID())
+    expect((await settled(ctx, result)).state).toBe('succeeded')
+    expect(await readFile(marker, 'utf8')).toBe('ran')
+    expect(requests).toHaveLength(1)
+  }, 30000)
+
   it('refuses a second reviewed proposal after a competing publication commits', async () => {
     const { ctx, candidate, call } = await boot()
     const proposals = await Promise.all([1, 2].map(() => call('app_cards_propose', {
@@ -314,8 +337,9 @@ describe('application cards through real Loader composition', () => {
     })
     expect(await call('app_cards_publish', { proposal_id: proposed['proposalId'] })).toEqual({ revision: 1 })
     expect(requests).toHaveLength(1)
-    expect(requests[0]?.questions[0]?.intent).toBeUndefined()
-    expect(requests[0]?.questions[0]?.detail).toContain('执行摘要')
+    expect(requests[0]?.questions[0]?.intent).toMatchObject({ kind: 'approval', approve: '授权并发布', reject: '不发布' })
+    expect(requests[0]?.questions[0]?.detail).toContain('没有新增或改动的变更命令')
+    expect(requests[0]?.questions[0]?.detail).not.toContain('process.stdout.write')
     expect((await ctx.appCards.read(machineId)).checks).toEqual({})
     const requestId = randomUUID()
     const receipt = await ctx.appCards.invoke(machineId, 1, 'say', {}, requestId)

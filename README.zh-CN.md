@@ -4,7 +4,7 @@
 
 把机器和应用交给 DeepSeek Harness 中的 Agent 管理。你交代目标与需求，Agent 可以完成机器登记、应用调查、知识记录和专属界面生成；插件把这些成果留给下一次使用。
 
-[English](README.md) · [下载 v0.3.3](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.3) · [安装与维护](docs/setup.zh-CN.md) · [完整使用故事](docs/story.md)
+[English](README.md) · [下载 v0.3.4](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.4) · [安装与维护](docs/setup.zh-CN.md) · [完整使用故事](docs/story.md)
 
 ## 1. 交代目标，Agent 完成纳管
 
@@ -54,22 +54,22 @@ Agent 读取应用、记录用途与位置，再提出适合这个应用的卡�
 
 原名 DSH Control Studio。安装包和插件标识暂时保留 `dsh-control-studio`，保证已有安装兼容；本次展示名称变更无需迁移数据或重新安装。
 
-**当前为预发布版。v0.3.3 新增 DSH `0.2.2-rc.5` 支持，已在 Linux Web 验证。** 兼容声明仍包含 `0.2.1-alpha.1` 和 `0.2.1-rc.2`；Windows 已验证的版本见 [Windows 安装与能力边界](docs/windows.md)。非 DeepSeek 官方插件。
+**当前为预发布版。v0.3.4 支持 DSH `>=0.2.1-alpha.1 <0.3.0-0`。** [兼容测试矩阵](docs/compatibility.md)覆盖 Linux Web 和 Windows Desktop Beta `2.0.24-beta.2` 所带的 DSH `0.2.3-alpha.2` 核心。另见 [Windows 安装与能力边界](docs/windows.md)。非 DeepSeek 官方插件。
 
 先下载并校验：
 
 ```sh
-curl -fL -o dsh-control-studio-0.3.3.tgz \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.3/dsh-control-studio-0.3.3.tgz
+curl -fL -o dsh-control-studio-0.3.4.tgz \
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.4/dsh-control-studio-0.3.4.tgz
 curl -fL -o SHA256SUMS \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.3/SHA256SUMS
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.4/SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
 确认输出 `OK` 后，以运行 DSH 的用户安装：
 
 ```sh
-dsh plugin --profile web add ./dsh-control-studio-0.3.3.tgz --allow-build=esbuild
+dsh plugin --profile web add ./dsh-control-studio-0.3.4.tgz --allow-build=esbuild
 dsh --profile web --dump-config
 ```
 

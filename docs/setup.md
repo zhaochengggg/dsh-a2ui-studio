@@ -6,7 +6,7 @@ DSH A2UI Studio keeps the installation ID `dsh-control-studio`. Existing install
 
 Verified on Linux (DSH `0.2.1-alpha.1` and `0.2.1-rc.2`) and Windows Desktop Beta `2.0.18-beta.1` (DSH `0.2.1-rc.2`, Node `24.21.0`). See [Windows setup and limits](windows.md). Node `22.13` is the API minimum, not a tested configuration. Newer DSH releases are not automatically compatible.
 
-Release `0.3.3` adds Linux Web support for DSH `0.2.2-rc.5`. Upgrade the bundle in the existing profile; no machine, SSH, or app-card data migration is required.
+Release `0.3.4` adds a continuous host compatibility range, `>=0.2.1-alpha.1 <0.3.0-0`. See the [runtime matrix](compatibility.md). Upgrade the bundle in the existing profile; no machine, SSH, or app-card data migration is required.
 
 Follow the [download, checksum, and installation steps](../README.md#install). Run as the user who runs DSH, using the intended profile. SSH checks require `ssh`, `ssh-keyscan`, and `ssh-keygen`; optional libvirt observation requires `virsh`.
 

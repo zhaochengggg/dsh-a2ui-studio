@@ -46,7 +46,7 @@
     },
     {
       "name": "app_cards_propose",
-      "description": "Prepare a versioned application declaration for an explicit user request. A proposal is inert: it neither executes commands nor grants authorization. Use app_cards_publish to present the exact execution list for one human decision.",
+      "description": "Prepare a versioned application declaration for an explicit user request. A proposal is inert: it neither executes commands nor grants authorization. Use app_cards_publish for any required human approval.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -72,7 +72,7 @@
     },
     {
       "name": "app_cards_publish",
-      "description": "Present one frozen application execution list to the human and publish only after their explicit approval. The approval authorizes subsequent declared executions without per-run questions. Publication does not run application commands or checks.",
+      "description": "Publish the frozen application proposal. When execution authority changes, the Host asks the human to approve a concise list of command changes. Do not ask again or restate the list in chat. Publication does not run commands or checks; approval authorizes later declared executions.",
       "parameters": {
         "type": "object",
         "properties": {

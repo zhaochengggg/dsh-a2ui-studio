@@ -1,209 +1,202 @@
-/** Deterministic human-readable projection of the exact execution declaration. @module @deepseek-ai/dsh-app-cards/review */
-
-import type { CardDeclaration, CardProposal, Operation, Binding, ExecutionReviewDocument } from './types.ts'
+/** A concise, server-generated view of the exact proposal already being authorized. */
+import { resolveBinding } from './declaration.ts'
 import { canonicalJson } from './digest.ts'
-import { z } from 'zod/v3'
+import type { Binding, CardDeclaration, CardProposal, ExecOperation, JsonValue, Operation, ResolvedContext } from './types.ts'
 
-const reviewText = z.string().trim().min(1)
-const reviewSchema = z.object({
-  reviewId: reviewText,
-  executionDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
-  machine: z.object({ id: reviewText, name: reviewText }).strict(),
-  fromRevision: z.number().int().nonnegative().safe(),
-  toRevision: z.number().int().positive().safe(),
-  contexts: z.array(z.object({
-    id: reviewText, label: reviewText, kind: z.enum(['host', 'ssh']), cwd: reviewText,
-  }).strict()),
-  sections: z.array(z.object({
-    id: reviewText, title: reviewText, summary: reviewText, body: reviewText,
-    changed: z.boolean(), trigger: reviewText, effect: reviewText,
-  }).strict()).min(1),
-  documentation: reviewText.optional(),
-}).strict().superRefine((value, ctx) => {
-  if (value.toRevision <= value.fromRevision) ctx.addIssue({ code: 'custom', message: 'Review revisions must increase' })
-  for (const key of ['contexts', 'sections'] as const) {
-    if (new Set(value[key].map(entry => entry.id)).size !== value[key].length) {
-      ctx.addIssue({ code: 'custom', path: [key], message: 'Review identifiers must be unique' })
+type Revision = Pick<CardProposal, 'declaration' | 'contexts'>
+
+const same = (a: unknown, b: unknown): boolean => a === b ||
+  (a !== undefined && b !== undefined && canonicalJson(a) === canonicalJson(b))
+
+function dataValue(ref: string, declaration: CardDeclaration): JsonValue | undefined {
+  try { return resolveBinding({ ref }, { input: null, data: declaration.data }) }
+  catch { return undefined }
+}
+
+function dataBindingsChanged(value: unknown, previous: CardDeclaration, next: CardDeclaration): boolean {
+  if (value === null || typeof value !== 'object') return false
+  if (Object.hasOwn(value, 'literal') && Object.keys(value).length === 1) return false
+  if ('ref' in value && typeof value.ref === 'string' && Object.keys(value).length === 1 &&
+      (value.ref === '/data' || value.ref.startsWith('/data/'))) {
+    return !same(dataValue(value.ref, previous), dataValue(value.ref, next))
+  }
+  return Object.values(value).some(item => dataBindingsChanged(item, previous, next))
+}
+
+function dependencies(operation: Operation): readonly string[] {
+  if (operation.kind === 'flow') return operation.steps.map(step => step.operation)
+  return operation.kind === 'agent' ? operation.allowedOperations : []
+}
+
+function reachable(start: Iterable<string>, edges: (id: string) => Iterable<string>): Set<string> {
+  const seen = new Set<string>()
+  const queue = [...start]
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i]!
+    if (seen.has(id)) continue
+    seen.add(id)
+    for (const child of edges(id)) if (!seen.has(child)) queue.push(child)
+  }
+  return seen
+}
+
+function sketch(revision: Revision, prior: Revision | null) {
+  const d = revision.declaration
+  const old = prior?.declaration
+  const operationIds = new Set([...Object.keys(old?.operations ?? {}), ...Object.keys(d.operations)])
+  const parents = new Map<string, Set<string>>()
+  const currentParents = new Map<string, Set<string>>()
+  const children = new Map<string, Set<string>>()
+  for (const id of operationIds) {
+    for (const op of [d.operations[id], old?.operations[id]]) {
+      if (op === undefined) continue
+      for (const child of dependencies(op)) {
+        if (!children.has(id)) children.set(id, new Set())
+        if (!parents.has(child)) parents.set(child, new Set())
+        children.get(id)!.add(child)
+        parents.get(child)!.add(id)
+        if (op === d.operations[id]) {
+          if (!currentParents.has(child)) currentParents.set(child, new Set())
+          currentParents.get(child)!.add(id)
+        }
+      }
     }
   }
-})
-
-/** Check review completeness independently of the generic user-question service.
- * @param value - review constructed from the frozen proposal.
- * @returns validated review; this does not grant execution authority.
- */
-export function validateReview(value: unknown): ExecutionReviewDocument {
-  return reviewSchema.parse(value)
-}
-
-/** Build one frozen review without running any declared operation.
- * @param proposal - validated candidate and resolved execution identities.
- * @param previous - previous declaration for highlighting changed entries.
- * @returns complete review content and a plain Markdown fallback.
- */
-export function buildReview(
-  proposal: CardProposal, previous: CardDeclaration | null,
-): { document: ExecutionReviewDocument; detail: string } {
-  const declaration = proposal.declaration
-  const sections = Object.entries(declaration.operations).map(([id, operation]) => {
-    const actions = Object.entries(declaration.actions).filter(([, action]) => action.operation === id)
-    const checks = Object.entries(declaration.checks).filter(([, check]) => check.operation === id)
-    const flows = Object.entries(declaration.operations)
-      .filter(([, candidate]) => candidate.kind === 'flow' && candidate.steps.some(step => step.operation === id))
-      .map(([name]) => name)
-    const agents = Object.entries(declaration.operations)
-      .filter(([, candidate]) => candidate.kind === 'agent' && candidate.allowedOperations.includes(id))
-      .map(([name]) => name)
-    const trigger = [
-      ...checks.map(([name]) => `打开或手动刷新：${name}`),
-      ...actions.map(([name]) => `用户动作：${name}`),
-      ...flows.map(name => `流程 ${name} 的步骤`),
-      ...agents.map(name => `允许 agent 任务 ${name} 调用`),
-    ].join('；') || '没有直接入口'
-    const context = operation.kind === 'exec' ? proposal.contexts[operation.context] : undefined
-    const effect = operation.kind === 'exec'
-      ? operation.effect === 'observe' ? '在目标执行；声明为观察用途，不代表已证明无副作用' : '变更操作'
-      : operation.kind === 'transform' ? '纯数据处理'
-        : operation.kind === 'agent' ? '交给 agent；仅可调用列出的操作' : '按所列依赖执行组合步骤'
-    const changed = previous?.operations[id] === undefined
-      || canonicalJson(previous.operations[id]) !== canonicalJson(operation)
-    return {
-      id, title: actions[0]?.[1].label ?? checks[0]?.[1].label ?? id,
-      summary: `${operation.kind}${context === undefined ? '' : ` · ${context.display} · cwd ${context.cwd}`}`,
-      trigger, effect, changed,
-      body: [
-        operationBody(operation, declaration),
-        '### 输入参数及允许范围',
-        inputTable(operation),
-        fence(JSON.stringify(operation.inputSchema, null, 2), 'json'),
-        '输入 schema 未限制的值仍然是开放输入；此处不会推测额外限制。',
-        `最长执行时间：${operation.timeoutMs} ms；没有隐式重试。`,
-        ...actions.map(([name, action]) => [
-          `### 动作 ${name}`,
-          `默认／表单输入绑定：\n${fence(JSON.stringify(action.input, null, 2), 'json')}`,
-          `可用条件：\n${fence(JSON.stringify(action.availability, null, 2), 'json')}`,
-          `接纳后失效的检查：${action.invalidates.join('、') || '无'}。操作成功不等于健康。`,
-        ].join('\n\n')),
-        ...checks.map(([name, check]) => [
-          `### 打开／刷新检查 ${name}`,
-          fence(JSON.stringify(check.input, null, 2), 'json'),
-          '健康判定表达式：',
-          fence(check.evaluate.source, 'jsonata'),
-          `证据有效期：${check.freshForMs} ms。不会定时重跑。`,
-        ].join('\n\n')),
-      ].join('\n\n'),
+  const changed = (before: unknown, after: unknown) => !same(before, after) ||
+    (old !== undefined && dataBindingsChanged(after, old, d))
+  const changedEntries = new Set<string>()
+  function collect(current: CardDeclaration['actions'] | CardDeclaration['checks'],
+    previous: CardDeclaration['actions'] | CardDeclaration['checks'],) {
+    for (const id of new Set([...Object.keys(previous), ...Object.keys(current)])) {
+      const after = current[id], before = previous[id]
+      const { label: _old, ...oldExecution } = before ?? {}
+      const { label: _new, ...newExecution } = after ?? {}
+      if (!changed(oldExecution, newExecution)) continue
+      if (before !== undefined) changedEntries.add(before.operation)
+      if (after !== undefined) changedEntries.add(after.operation)
     }
-  })
-  sections.push({
-    id: '$static-data', title: '执行读取的静态数据', summary: '这些值随候选版本固定，变更会改变执行摘要',
-    trigger: '声明绑定引用 /data 时', effect: '提供参数，不自动执行', changed: previous === null
-      || canonicalJson(previous.data) !== canonicalJson(declaration.data),
-    body: fence(JSON.stringify(declaration.data, null, 2), 'json'),
-  })
-  const document = validateReview({
-    reviewId: proposal.id,
-    executionDigest: proposal.executionDigest,
-    machine: { id: declaration.machineId, name: declaration.machineId },
-    fromRevision: proposal.expectedRevision,
-    toRevision: declaration.revision,
-    contexts: Object.entries(proposal.contexts).map(([id, context]) => ({
-      id, label: context.display, kind: context.kind, cwd: context.cwd,
-    })),
-    sections,
-    documentation: Object.values(declaration.apps).map(app => `${app.name}${app.description ? `：${app.description}` : ''}`).join('\n')
-      || '此声明不包含应用说明。',
-  })
-  const detail = [
-    `# 发布执行清单：${declaration.machineId}`,
-    `版本 ${proposal.expectedRevision} → ${declaration.revision}`,
-    `执行摘要：${proposal.executionDigest}`,
-    '认可后，所列操作可在声明有效期间按其触发方式重复执行，不再逐次询问。此次发布本身不执行应用命令或检查。',
-    ...document.contexts.map(context => `执行上下文 ${context.id}：${context.label}；cwd ${context.cwd}`),
-    ...sections.map(section => `## ${section.title}\n\n${section.summary}\n\n${section.trigger}\n\n${section.effect}\n\n${section.body}`),
-    '## 说明（不扩大授权范围）',
-    fence(document.documentation ?? '无附加说明。', 'text'),
-  ].join('\n\n')
-  return { document, detail }
-}
-
-function inputTable(operation: Operation): string {
-  const properties = Object.entries(operation.inputSchema.properties ?? {})
-  if (properties.length === 0) return operation.inputSchema.additionalProperties === false
-    ? '没有用户可变参数。' : '允许额外 JSON 字段；下方 schema 是完整约束。'
-  return [
-    '| 参数 | 类型 | 必填 | 允许值 | 默认值（注释，不自动填入） |',
-    '| --- | --- | --- | --- | --- |',
-    ...properties.map(([name, schema]) => {
-      const values = schema.enum === undefined
-        ? schema.const === undefined ? '此 schema 未列举取值范围' : JSON.stringify(schema.const)
-        : JSON.stringify(schema.enum)
-      return `| ${cell(name)} | ${cell(schema.type ?? (schema.oneOf ? 'oneOf，见完整约束' : 'JSON'))} | ${operation.inputSchema.required?.includes(name) ? '是' : '否'} | ${cell(values)} | ${cell(schema.default === undefined ? '无' : JSON.stringify(schema.default))} |`
-    }),
-  ].join('\n')
-}
-
-function cell(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replaceAll('\n', ' ').replaceAll('\r', ' ')
-}
-
-function operationBody(operation: Operation, declaration: CardDeclaration): string {
-  switch (operation.kind) {
-    case 'exec': {
-      const program = operation.program
-      return [
-        program.kind === 'argv'
-          ? `### 具体命令\n\n${fence([quote(program.executable), ...program.args.map(arg => displayBinding(arg, declaration))].join(' '), 'sh')}`
-          : `### 完整脚本\n\n解释器：${quote(program.interpreter)}\n\n${fence(program.source, 'sh')}`,
-        '### 精确参数绑定',
-        fence(JSON.stringify(program.args, null, 2), 'json'),
-        `stdin：\n${fence(JSON.stringify(operation.stdin ?? null, null, 2), 'json')}`,
-        `显式环境：\n${fence(JSON.stringify(operation.env ?? {}, null, 2), 'json')}`,
-        '其余环境由 DSH 清理凭证形名称后提供；没有声明的凭证不会由卡片注入。',
-        `有效退出码：${operation.successExitCodes.join('、')}；输出上限：${operation.outputLimitBytes} bytes。`,
-        `输出解释：\n${fence(JSON.stringify(operation.output, null, 2), 'json')}`,
-      ].join('\n\n')
-    }
-    case 'transform':
-      return `### 纯转换表达式\n\n${fence(operation.source, 'jsonata')}\n\n输入：\n${fence(JSON.stringify(operation.input, null, 2), 'json')}\n\n输出：\n${fence(JSON.stringify(operation.outputSchema, null, 2), 'json')}`
-    case 'agent':
-      return [
-        '### Agent 完整任务', fence(operation.prompt, 'text'),
-        `完成语义：${operation.completion === 'submitted' ? '接纳即返回；不声称任务已完成' : '必须提交 schema 验证的结果'}。`,
-        `可调用的操作：${operation.allowedOperations.join('、') || '无；仅处理输入数据'}。`,
-        '### 任务输入', fence(JSON.stringify(operation.input, null, 2), 'json'),
-        '### 输出要求', fence(JSON.stringify(operation.outputSchema, null, 2), 'json'),
-      ].join('\n\n')
-    case 'flow':
-      return [
-        `### 步骤依赖\n\n并发上限：${operation.concurrency}`,
-        ...operation.steps.map(step => [
-          `#### ${step.id} → ${step.operation}`,
-          `依赖：${step.after.join('、') || '入口'}；${step.runAfter === 'success' ? '依赖成功后运行' : '依赖结束后运行（包括失败）'}；失败时${step.onError === 'stop' ? '停止' : '保留错误并继续'}。`,
-          fence(JSON.stringify({ input: step.input, when: step.when ?? true }, null, 2), 'json'),
-        ].join('\n\n')),
-        '### 最终输出', fence(JSON.stringify({ output: operation.output, schema: operation.outputSchema }, null, 2), 'json'),
-      ].join('\n\n')
   }
-}
-
-function quote(value: string): string { return `'${value.replaceAll("'", "'\\''")}'` }
-
-function displayBinding(binding: Binding, declaration: CardDeclaration): string {
-  if ('literal' in binding) return quote(typeof binding.literal === 'string' ? binding.literal : JSON.stringify(binding.literal))
-  if ('ref' in binding && binding.ref.startsWith('/data/')) {
-    const path = binding.ref.slice('/data/'.length).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'))
-    let value: unknown = declaration.data
-    for (const key of path) {
-      if (typeof value !== 'object' || value === null || !Object.hasOwn(value, key)) return `<${binding.ref}>`
-      value = Reflect.get(value, key) as unknown
-    }
-    return typeof value === 'string' ? quote(value) : `<${binding.ref}>`
+  collect(d.actions, old?.actions ?? {})
+  collect(d.checks, old?.checks ?? {})
+  const changedOperations = new Set([...operationIds].filter(id => {
+    const after = d.operations[id], before = old?.operations[id]
+    return changed(before, after) || (after?.kind === 'exec' && before?.kind === 'exec' &&
+      !same(prior?.contexts[before.context], revision.contexts[after.context]))
+  }))
+  // A change upstream can alter a write's arguments or conditions even when the write itself is byte-identical.
+  const composites = reachable(changedOperations, id => parents.get(id) ?? [])
+  const affected = reachable([...composites, ...changedEntries], id => children.get(id) ?? [])
+  const entryAffected = reachable(changedEntries, id => children.get(id) ?? [])
+  const actions = Object.entries(d.actions)
+  const routesFor = (id: string) => {
+    const ancestors = reachable([id], name => currentParents.get(name) ?? [])
+    return actions.filter(([, action]) => ancestors.has(action.operation))
   }
-  return 'ref' in binding ? `<运行时参数 ${binding.ref}>` : '<结构化绑定，见精确参数>'
+  return { operationIds, changedOperations, affected, routesFor, entryAffected, changed }
 }
 
-function fence(value: string, language: string): string {
-  const length = Math.max(3, ...[...value.matchAll(/`+/gu)].map(match => match[0].length + 1))
-  const marker = '`'.repeat(length)
-  return `${marker}${language}\n${value}\n${marker}`
+const visible = (value: string): string => value.replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu,
+  c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+const line = (value: string): string => visible(value.replace(/[\r\n\t]+/gu, ' '))
+const markdown = (value: string): string => value.replace(/[\\`*_{}\[\]()<>#~|!&]/gu, '\\$&')
+const quote = (value: string): string => /^[a-zA-Z0-9_/.:+,%=@-]+$/u.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`
+
+function shortBinding(binding: Binding, d: CardDeclaration, shell = false): string {
+  const display = (value: JsonValue): string => typeof value === 'string' && shell ? quote(value) : canonicalJson(value)
+  if ('literal' in binding) return display(binding.literal)
+  if ('ref' in binding) {
+    const value = binding.ref.startsWith('/data/') ? dataValue(binding.ref, d) : undefined
+    return value === undefined ? `<${binding.ref}>` : display(value)
+  }
+  if ('array' in binding) return `[${binding.array.map(item => shortBinding(item, d)).join(', ')}]`
+  return `{${Object.entries(binding.object).map(([key, item]) => `${JSON.stringify(key)}: ${shortBinding(item, d)}`).join(', ')}}`
+}
+
+function command(operation: ExecOperation, d: CardDeclaration): string {
+  const program = operation.program
+  const args = program.args.map(binding => shortBinding(binding, d, true))
+  return visible(program.kind === 'argv' ? [quote(program.executable), ...args].join(' ')
+    : `${[quote(program.interpreter), '(脚本)', ...args].join(' ')}\n${program.source.replaceAll('\r\n', '\n')}`)
+}
+
+function parameters(operation: ExecOperation): string[] {
+  return Object.entries(operation.inputSchema.properties ?? {}).map(([name, schema]) => {
+    const choices = schema.enum ?? (schema.const === undefined ? undefined : [schema.const])
+    const type = schema.type ?? (schema.oneOf ? '多种类型' : 'JSON')
+    const shape = choices === undefined ? type : choices.length <= 8 ? choices.map(v => JSON.stringify(v)).join(' / ') : `${choices.length} 个允许值`
+    return `${line(name)}：${line(shape)}`
+  })
+}
+
+function fence(value: string): string {
+  let length = 3
+  for (const match of value.matchAll(/`+/gu)) length = Math.max(length, match[0].length + 1)
+  const ticks = '`'.repeat(length)
+  return `${ticks}\n${value}\n${ticks}`
+}
+
+/** Describes deltas without changing the digest, the answer channel or the grant itself. */
+export function buildReview(proposal: CardProposal, prior: Revision | null) {
+  const d = proposal.declaration
+  const old = prior?.declaration
+  const { operationIds, changedOperations, affected, routesFor, entryAffected, changed } = sketch(proposal, prior)
+  const items: { label: string; context: string; command: string; notes: string[] }[] = []
+  const removed: string[] = []
+  let observations = 0
+  for (const id of operationIds) {
+    const after = d.operations[id], before = old?.operations[id]
+    const wasWrite = before?.kind === 'exec' && before.effect === 'change'
+    if (after?.kind !== 'exec') {
+      if (wasWrite) removed.push(id)
+      continue
+    }
+    if (!affected.has(id)) continue
+    if (after.effect !== 'change' && !wasWrite) {
+      if (changedOperations.has(id) || entryAffected.has(id)) observations++
+      continue
+    }
+    const routes = routesFor(id)
+    const context = proposal.contexts[after.context]
+    const previousContext = before?.kind === 'exec' ? prior?.contexts[before.context] : undefined
+    const location = (target: ResolvedContext | undefined) => target === undefined ? '执行目标未知' :
+      line(target.display === target.cwd || target.display.endsWith(` ${target.cwd}`) ? target.display : `${target.display}（${target.cwd}）`)
+    const notes: string[] = []
+    if (previousContext && !same(previousContext, context)) {
+      notes.push(location(previousContext) === location(context) ? '连接身份已变更' : `原执行目标：${location(previousContext)}`)
+    }
+    if (wasWrite && after.effect !== 'change') notes.push('这条命令被重新标记为观察，仍可执行')
+    if (after.env && Object.keys(after.env).length) {
+      notes.push(`环境：${Object.entries(after.env).map(([key, binding]) => line(`${key}=${shortBinding(binding, d, true)}`)).join(' ')}`)
+    } else if (before?.kind === 'exec' && before.env && Object.keys(before.env).length) notes.push('移除显式环境变量')
+    if (after.stdin) notes.push(`标准输入（${after.stdin.encoding}）：${line(shortBinding(after.stdin.value, d))}`)
+    else if (before?.kind === 'exec' && before.stdin) notes.push('移除标准输入')
+    if (!changedOperations.has(id) || (before !== undefined && entryAffected.has(id))) notes.push('触发条件、调用路径或输入绑定已变更')
+    for (const [key, entry] of routes) {
+      const priorAction = old?.actions[key]
+      if (priorAction !== undefined && changed(priorAction.input, entry.input)) {
+        notes.push(`${line(entry.label)}的输入 → ${line(shortBinding(entry.input, d))}`)
+      }
+      if (entry.availability.kind === 'check' && !same(priorAction?.availability, entry.availability)) {
+        notes.push(`${line(entry.label)}取决于检查 ${line(entry.availability.checkId)}`)
+      }
+    }
+    const params = parameters(after)
+    const schemaChanged = before?.kind === 'exec' && !same(before.inputSchema, after.inputSchema)
+    if (params.length) notes.push(`${schemaChanged ? '新参数范围' : '参数'}：${params.join('；')}`)
+    else if (schemaChanged) notes.push(`参数约束已变更：${after.inputSchema.additionalProperties === false ? '不接收额外字段' : '允许额外字段'}`)
+    const action = routes.length ? line([...new Set(routes.map(([, route]) => route.label))].join('、')) : id
+    items.push({ label: `${before === undefined ? '新增' : '改动'}：${action}`, context: location(context), command: command(after, d), notes })
+  }
+  const tail = [
+    ...(items.length === 0 ? ['没有新增或改动的变更命令。'] : []),
+    ...(removed.length ? [`移除 ${removed.length} 条变更命令：${removed.join('、')}。`] : []),
+    ...(observations ? [`另有 ${observations} 条声明为观察的命令新增或改动。`] : []),
+    '发布不会执行命令；批准后，仅在卡片声明的触发条件下运行。',
+  ]
+  return {
+    title: `发布应用卡片：${line(d.machineId)}`,
+    detail: [...items.map(item => [`**${markdown(item.label)}** · ${markdown(item.context)}`, fence(item.command),
+      ...(item.notes.length ? [markdown(item.notes.join('；'))] : [])].join('\n\n')), ...tail.map(markdown)].join('\n\n'),
+    plain: [...items.map(item => [`${item.label} · ${item.context}`, item.command, ...item.notes].join('\n')), tail.join('\n')].join('\n\n'),
+  }
 }

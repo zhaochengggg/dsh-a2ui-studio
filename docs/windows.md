@@ -3,17 +3,22 @@
 Tested host: Anywhere Labs DSH Desktop Beta **2.0.18-beta.1**, bundled DSH
 **0.2.1-rc.2**, Node **24.21.0**. Installation ID remains `dsh-control-studio`.
 
+For Desktop Beta **2.0.24-beta.2** (DSH **0.2.3-alpha.2**, Node **24.22.3**), use `v0.3.4` or a newer compatible release. Public `v0.3.2` and `v0.3.3` do not admit this core. The `0.3.4` package was smoke-tested with that bundled core on Windows in an isolated Web profile; see the [compatibility matrix](compatibility.md).
+
 ## Install
 
 Use the desktop distribution's own `dsh` command, not a separate global DSH.
 Download the release archive and SHA256SUMS from GitHub. In PowerShell:
 
 ```powershell
-Invoke-WebRequest https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.2/dsh-control-studio-0.3.2.tgz -OutFile dsh-control-studio-0.3.2.tgz
-Invoke-WebRequest https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.2/SHA256SUMS -OutFile SHA256SUMS
-$expected = ((Get-Content SHA256SUMS | Where-Object { $_ -match '  dsh-control-studio-0\.3\.2\.tgz$' }) -split '\s+')[0]
-if (!$expected -or (Get-FileHash ./dsh-control-studio-0.3.2.tgz -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
-dsh plugin --profile desktop add ./dsh-control-studio-0.3.2.tgz --allow-build=esbuild
+$version = '0.3.4'
+$archive = "dsh-control-studio-$version.tgz"
+$release = "https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v$version"
+Invoke-WebRequest "$release/$archive" -OutFile $archive
+Invoke-WebRequest "$release/SHA256SUMS" -OutFile SHA256SUMS
+$expected = ((Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $archive") }) -split '\s+')[0]
+if (!$expected -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+dsh plugin --profile desktop add "./$archive" --allow-build=esbuild
 ```
 
 If `dsh` is not on PATH, use your desktop distribution's documented CLI entry.

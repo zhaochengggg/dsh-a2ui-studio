@@ -15,6 +15,8 @@ import { AppCards, type AppCardsInjected } from './AppCards.tsx'
 import { AppCardsController } from './controller.ts'
 import { startNotifications } from './notifications.ts'
 import {loadDynamicExtensions} from '../extensions/dynamic-client.ts'
+import { PublicationApproval } from './PublicationApproval.tsx'
+import { selectPublicationApproval } from '../review-question.ts'
 
 /** The injected Client session service, distinct from the Host's identically named registry. */
 type ClientContext = Context & { sessions: ISessions }
@@ -43,6 +45,10 @@ export async function apply(ctx: ClientContext,mounted=false): Promise<() => Pro
     })
   })
   try {
+    ctx.slots.inject('conversation.composer', () => ctx.slots.register({
+      name: 'conversation.composer', id: 'app-cards:publication', priority: -1,
+      select: selectPublicationApproval,
+    }, PublicationApproval))
     ctx.effect(() => () => { controller.dispose() }, 'app-cards: dispose Client read model')
     const disposeNotifications = startNotifications(ctx.remote, {
       follow: streamSignal => remote.subscribe(streamSignal),

@@ -18,6 +18,7 @@ import { canonicalJson, digest, executionDigest } from './digest.ts'
 import { AppCardError } from './errors.ts'
 import { evaluateExpression } from './expression.ts'
 import { buildReview } from './review.ts'
+import { publishApproval, publishRejection } from './review-question.ts'
 import { AppCardStore } from './store.ts'
 import { registerAppTools } from './tools.ts'
 import { registerPackagedSkill } from './skill.ts'
@@ -198,16 +199,21 @@ export class AppCardsService extends TypertRemoteService {
       })
       return { revision: proposal.declaration.revision }
     }
-    const review = buildReview(proposal, prior?.declaration ?? null)
-    this.bound(review)
+    const review = buildReview(proposal, prior)
+    this.bound(review.detail)
+    this.bound(review.plain)
     const questionId = `app-cards:${proposal.id}`
-    const approve = '认可并发布'
+    const approve = publishApproval
     const answer = await this.ctx.userQuestions.ask({
       agent, signal,
       questions: [{
-        id: questionId, question: '是否认可这份执行清单并发布应用卡片？', header: '发布执行清单',
+        id: questionId, question: review.title, header: '应用卡片',
         detail: review.detail, multiSelect: false,
-        options: [{ label: approve }, { label: '不发布' }],
+        options: [{ label: approve }, { label: publishRejection }],
+        intent: {
+          kind: 'approval', approve, reject: publishRejection,
+          display: { question: { en: review.title }, detail: { en: review.plain } },
+        },
       }],
     })
     signal.throwIfAborted()

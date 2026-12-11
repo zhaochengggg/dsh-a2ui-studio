@@ -1,0 +1,52 @@
+name: DSH compatibility
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: ${{ matrix.os }} / DSH ${{ matrix.dsh }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            dsh: 0.2.1-alpha.1
+          - os: ubuntu-latest
+            dsh: 0.2.2-rc.5
+          - os: windows-latest
+            dsh: 0.2.3-alpha.2
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:apps
+      - name: Install the official DSH runtime with its supported package manager
+        shell: pwsh
+        env:
+          TEST_DSH: ${{ matrix.dsh }}
+        run: |
+          npm install --global pnpm@11.28.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtime = Join-Path $env:RUNNER_TEMP 'dsh-runtime'
+          New-Item -ItemType Directory -Path $runtime | Out-Null
+          pnpm --dir $runtime add "@deepseek-ai/dsh@$env:TEST_DSH"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install and boot the release tarball without compatibility exemptions
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP 'dsh-runtime'
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          npm pack --ignore-scripts --pack-destination $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/dsh-runtime-smoke.mjs (Join-Path $runtime 'node_modules/@deepseek-ai/dsh/lib/bin.js') (Join-Path $env:RUNNER_TEMP "dsh-control-studio-$version.tgz")
+          exit $LASTEXITCODE

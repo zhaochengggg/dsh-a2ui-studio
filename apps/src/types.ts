@@ -15,31 +15,6 @@ export type RequestId = Branded<'AppCardRequestId'>
 /** Stable identity of one declaration entry. */
 export type EntryId = Branded<'AppCardEntryId'>
 
-/** Plugin-owned review data; it is not a question-protocol extension or an authorization flag. */
-export interface ExecutionReviewDocument {
-  readonly reviewId: string
-  readonly executionDigest: string
-  readonly machine: { readonly id: string; readonly name: string }
-  readonly fromRevision: number
-  readonly toRevision: number
-  readonly contexts: readonly {
-    readonly id: string
-    readonly label: string
-    readonly kind: 'host' | 'ssh'
-    readonly cwd: string
-  }[]
-  readonly sections: readonly {
-    readonly id: string
-    readonly title: string
-    readonly summary: string
-    readonly body: string
-    readonly changed: boolean
-    readonly trigger: string
-    readonly effect: string
-  }[]
-  readonly documentation?: string | undefined
-}
-
 /** Committed application invalidation; receiving it never starts a check. */
 export interface AppCardChange {
   readonly machineId: MachineId

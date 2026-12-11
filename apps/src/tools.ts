@@ -65,7 +65,7 @@ export function registerAppTools(ctx: Context, operations: AppToolOperations, re
             'Bind action context input using {path:"/form"}; application action input references use {ref:"/input"}.',
             'Only /form and /local are writable by input components; checks and receipts are Host facts.',
             'Host contexts require configured hostRoots; SSH contexts reference existing machine pathId.',
-            'Propose first, then publish for one complete human execution review. An ask reference is not authorization.',
+            'Propose first, then publish. The Host shows the changed commands for approval; do not open a second question or repeat the command list in chat. An ask reference is not authorization.',
           ],
         }))
       } finally { processor.model.dispose() }
@@ -82,7 +82,7 @@ export function registerAppTools(ctx: Context, operations: AppToolOperations, re
   }))
   ctx.tools.register(defineTool({
     name: 'app_cards_propose',
-    description: 'Prepare a versioned application declaration for an explicit user request. A proposal is inert: it neither executes commands nor grants authorization. Use app_cards_publish to present the exact execution list for one human decision.',
+    description: 'Prepare a versioned application declaration for an explicit user request. A proposal is inert: it neither executes commands nor grants authorization. Use app_cards_publish for any required human approval.',
     parameters: {
       declaration_json: { type: 'string', required: true, description: 'Complete dsh.app-cards/v1 JSON document with revision expected_revision + 1.' },
       expected_revision: revision,
@@ -97,7 +97,7 @@ export function registerAppTools(ctx: Context, operations: AppToolOperations, re
   }))
   ctx.tools.register(defineTool({
     name: 'app_cards_publish',
-    description: 'Present one frozen application execution list to the human and publish only after their explicit approval. The approval authorizes subsequent declared executions without per-run questions. Publication does not run application commands or checks.',
+    description: 'Publish the frozen application proposal. When execution authority changes, the Host asks the human to approve a concise list of command changes. Do not ask again or restate the list in chat. Publication does not run commands or checks; approval authorizes later declared executions.',
     parameters: { proposal_id: { type: 'string', required: true, description: 'Proposal id returned by app_cards_propose.' } },
     output, timeoutMs: reviewTimeoutMs,
     async execute(args, exec) {

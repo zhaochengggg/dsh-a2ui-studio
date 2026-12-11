@@ -25,6 +25,8 @@ SSH transports a POSIX-quoted command of the form `cd '<cwd>' && exec env ... '<
 
 `app_cards_propose` takes complete `declaration_json`, `expected_revision`, and `ask_ref`. The candidate revision is current revision + 1. Proposal creation validates but neither publishes nor executes. `app_cards_publish` consumes the proposal identifier and obtains human approval of the frozen declaration, unless matching active execution authority can be reused.
 
+The Host generates the review from the frozen proposal and the current revision. Keep `ask_ref` focused on the originating user request. Do not add a separate question or restate the execution list in chat. Use `observe` only for genuinely observational commands; it is not a way to suppress a write from the review.
+
 The execution digest includes machine identity, resolved contexts, static `data`, `operations`, `actions`, and `checks` (plus executor version). It excludes `revision`, `apps`, and `ui`. Even an action/check label change is inside this digest; do not assume every text edit is presentation-only. UI and app metadata edits still need valid publication, but an unchanged execution digest can reuse its existing grant without another human question.
 
 The digest covers resolved SSH identity, not remote script, unit, or dependency bytes. See [deployment trust](service-lifecycle.md#deployment-trust) before claiming that a fixed path identifies an approved implementation.
