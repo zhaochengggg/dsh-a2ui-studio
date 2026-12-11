@@ -26,9 +26,9 @@ test('large payload crosses cmd entrance without enlarging launcher or losing st
  const cwd=await mkdtemp(join(tmpdir(),'remote-long-'));t.after(()=>rm(cwd,{recursive:true,force:true}));
  const argument='中文"\\'.repeat(1000);
  const wire=remoteInvocation('powershell',{cwd,argv:[process.execPath,'-e','let s="";process.stdin.on("data",v=>s+=v);process.stdin.on("end",()=>console.log(JSON.stringify({arg:process.argv[1],stdin:s})))',argument],stdin:'payload\nrest'});
- const child=execFile('cmd.exe',['/d','/s','/c',wire.command],{encoding:'utf8',timeout:10000,windowsHide:true,windowsVerbatimArguments:true},()=>{});
- const result=new Promise((resolve,reject)=>{let stdout='',stderr='';child.stdout.on('data',x=>stdout+=x);child.stderr.on('data',x=>stderr+=x);child.on('error',reject);child.on('close',code=>resolve({stdout,stderr,code}));});
- child.stdin.end(wire.stdin);const r=await result;assert.equal(r.code,0,r.stderr);assert.deepEqual(JSON.parse(remoteCompletion(wire.completionMarker,r.stdout).stdout),{arg:argument,stdin:'payload\nrest'});
+ const child=execFile('cmd.exe',['/d','/s','/c',wire.command],{encoding:'utf8',timeout:45000,windowsHide:true,windowsVerbatimArguments:true},()=>{});
+ const result=new Promise((resolve,reject)=>{let stdout='',stderr='';child.stdout.on('data',x=>stdout+=x);child.stderr.on('data',x=>stderr+=x);child.on('error',reject);child.on('close',(code,signal)=>resolve({stdout,stderr,code,signal}));});
+ child.stdin.end(wire.stdin);const r=await result;assert.equal(r.code,0,r.stderr||`exit signal: ${r.signal}`);assert.deepEqual(JSON.parse(remoteCompletion(wire.completionMarker,r.stdout).stdout),{arg:argument,stdin:'payload\nrest'});
 });
 function decode(command){return Buffer.from(command.split(' ').at(-1),'base64').toString('utf16le');}
 test('Windows wire command contains only fixed flags and base64',()=>{

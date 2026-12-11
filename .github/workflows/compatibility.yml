@@ -39,6 +39,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $runtime = Join-Path $env:RUNNER_TEMP 'dsh-runtime'
           New-Item -ItemType Directory -Path $runtime | Out-Null
+          Copy-Item -LiteralPath 'tests/fixtures/dsh-runtime/pnpm-workspace.yaml' -Destination $runtime
           pnpm --dir $runtime add "@deepseek-ai/dsh@$env:TEST_DSH"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install and boot the release tarball without compatibility exemptions
