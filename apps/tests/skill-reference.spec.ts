@@ -5,10 +5,21 @@ import { evaluateExpression } from '../src/expression.ts'
 import { validateUi } from '../src/ui-catalog.ts'
 
 const source = readFileSync(new URL('../skills/app-cards-authoring/references/service-card.md', import.meta.url), 'utf8')
-const blocks = [...source.matchAll(/^```json\n([\s\S]*?)^```/gmu)]
+const jsonFences = (markdown: string) => [...markdown.matchAll(/^```json\r?\n([\s\S]*?)^```/gmu)]
+const blocks = jsonFences(source)
 const card = parseDeclaration(JSON.parse(blocks[0]![1]!))
 
 describe('the shipped service-card reference', () => {
+  it('reads the same declaration from LF and Windows CRLF checkouts', () => {
+    const lf = source.replaceAll('\r\n', '\n')
+    const crlf = lf.replaceAll('\n', '\r\n')
+    for (const markdown of [lf, crlf]) {
+      const fences = jsonFences(markdown)
+      expect(fences).toHaveLength(1)
+      expect(parseDeclaration(JSON.parse(fences[0]![1]!))).toEqual(card)
+    }
+  })
+
   it('parses the actual fenced declaration and validates its UI without remote execution', () => {
     expect(blocks).toHaveLength(1)
     expect(() => { validateUi(card) }).not.toThrow()
