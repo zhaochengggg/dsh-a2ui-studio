@@ -1,13 +1,13 @@
 {
   "name": "dsh-control-studio",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "DSH A2UI Studio: A2UI-inspired, agent-authored interfaces for managing machines and apps",
   "type": "module",
   "repository": {"type":"git","url":"git+https://github.com/zhaochengggg/dsh-a2ui-studio.git"},
   "homepage": "https://github.com/zhaochengggg/dsh-a2ui-studio#readme",
   "engines": {
     "node": ">=22.13.0",
-    "dsh": ">=0.2.1-alpha.1 <0.3.0-0"
+    "dsh": ">=0.2.1-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
   },
   "main": "./index.mjs",
   "exports": {
@@ -43,6 +43,7 @@
     "build": "node build.mjs",
     "test": "node --test tests/*.test.mjs machines/test.mjs machines/controller.test.mjs machines/probe.test.mjs",
     "test:apps": "vitest run --config vitest.config.mjs",
+    "test:gallery": "node tests/auto-gallery.mjs",
     "prepack": "npm run build"
   },
   "dsh": {
@@ -66,14 +67,14 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.5-alpha.1 <5.0.0-0 || >=4.2.0-0 <4.2.0",
-    "@deepseek-ai/dsh-tools": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1",
     "@deepseek-ai/schemastery": ">=3.18.2 <4.0.0-0 || >=3.20.0-0 <3.20.0",
-    "@deepseek-ai/dsh-agent": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0",
-    "@deepseek-ai/dsh-llm": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0",
-    "@deepseek-ai/dsh-session": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0",
-    "@deepseek-ai/dsh-tool-executor-native": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0",
-    "@deepseek-ai/dsh-util-values": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0"
+    "@deepseek-ai/dsh-agent": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-llm": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-session": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-tool-executor-native": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-util-values": ">=0.2.1-alpha.1 <0.3.0-0 || ^0.2.2-0 || ^0.2.3-0 || ^0.3.0-alpha.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-tool-executor-native": {"optional": true}

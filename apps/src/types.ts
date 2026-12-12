@@ -160,6 +160,8 @@ export interface CardSurface {
   readonly id: string
   readonly appId: string
   readonly order: number
+  /** The editable recipe. Omitted for free-form and legacy surfaces. */
+  readonly intent?: Readonly<Record<string, JsonValue>>
   readonly formInitial: Readonly<Record<string, JsonValue>>
   readonly components: readonly CardComponent[]
 }

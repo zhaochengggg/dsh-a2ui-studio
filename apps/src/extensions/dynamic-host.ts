@@ -53,9 +53,13 @@ export function stagePackage(root:string,dir:string){
 }
 export function registerExtensionRoutes(ctx:any,store:DynamicExtensions){
  ctx.inject(['webServer','connection'],(web:any)=>{
-  web.effect(()=>web.webServer.register({kind:'prefix',path:assetPath,handler:(req:any,res:any)=>{
-   const admission=web.connection.admit(req)
-   if('rejection' in admission){res.writeHead(admission.rejection);res.end('Access denied');return}
+  web.effect(()=>web.webServer.register({kind:'prefix',path:assetPath,auth:'required',handler:(req:any,res:any,peer?:any)=>{
+   // 0.3 authenticates before dispatch. 0.2 dispatches only (req, res).
+   const admission=peer===undefined?web.connection.admit(req):{peer}
+   if('rejection' in admission||!admission.peer||admission.peer.signal?.aborted||
+      (peer!==undefined&&peer.principal?.kind!=='owner')){
+    res.writeHead(admission.rejection??403);res.end('Access denied');return
+   }
    if(req.method!=='GET'){res.writeHead(405);res.end();return}
    try{
     const path=new URL(req.url,'http://localhost').pathname

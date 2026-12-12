@@ -128,7 +128,7 @@ Replace `example-host`, revision (current + 1), audited `service-control` path, 
       "id": "demo", "appId": "demo", "order": 10, "formInitial": {},
       "components": [
         { "id": "root", "component": "Column", "children": ["title", "unit", "http", "startButton", "startReceipt", "stopButton", "stopReceipt"] },
-        { "id": "title", "component": "Text", "text": "Managed demo: refresh checks after actions settle" },
+        { "id": "title", "component": "Text", "variant": "h3", "text": "Demo service" },
         { "id": "unit", "component": "Status", "checkId": "unitState" },
         { "id": "http", "component": "Status", "checkId": "httpReady" },
         { "id": "startButton", "component": "Button", "child": "startLabel", "action": { "event": { "name": "app.invoke", "context": { "actionId": "start", "input": { "path": "/form" } } } } },

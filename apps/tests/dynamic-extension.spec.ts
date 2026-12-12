@@ -38,6 +38,10 @@ it('serves immutable assets only through the existing admission fence',()=>{
  registerExtensionRoutes({inject:(_keys:any,fn:any)=>fn({connection:{admit:()=>deny?{rejection:403}:{peer:{}}},effect:(fn:any)=>fn(),webServer:{register:(r:any)=>{handler=r.handler;return ()=>{}}}})},new DynamicExtensions(root))
  const res:any={status:0,body:'',writeHead(n:number){this.status=n},end(s:string){this.body=s}}
  handler({method:'GET',url:'/app-card-extensions/catalog.json'},res);expect(res.status).toBe(403)
+ const request={method:'GET',url:'/app-card-extensions/catalog.json'}
+ handler(request,res,{principal:{kind:'owner'}});expect(res.status).toBe(200)
+ handler(request,res,{principal:{kind:'guest'}});expect(res.status).toBe(403)
+ handler(request,res,{principal:{kind:'owner'},signal:{aborted:true}});expect(res.status).toBe(403)
  deny=false;handler({method:'GET',url:'/app-card-extensions/catalog.json'},res);expect(res.status).toBe(200);expect(JSON.parse(res.body).packages[0].key).toBe(one.key)
  handler({method:'POST',url:'/app-card-extensions/catalog.json'},res);expect(res.status).toBe(405)
  handler({method:'GET',url:`/app-card-extensions/${one.key}/client.mjs`},res);expect(res.status).toBe(200)

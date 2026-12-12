@@ -1,13 +1,28 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseDeclaration } from '../src/declaration.ts'
+import { designHints } from '../src/design-hints.ts'
 import { evaluateExpression } from '../src/expression.ts'
+import { previewScenariosSchema } from '../src/preview.ts'
 import { validateUi } from '../src/ui-catalog.ts'
+import { interactionFixture } from './interaction-fixture.ts'
 
 const source = readFileSync(new URL('../skills/app-cards-authoring/references/service-card.md', import.meta.url), 'utf8')
 const jsonFences = (markdown: string) => [...markdown.matchAll(/^```json\r?\n([\s\S]*?)^```/gmu)]
 const blocks = jsonFences(source)
 const card = parseDeclaration(JSON.parse(blocks[0]![1]!))
+
+it('keeps the UI guide’s failure preview and compact settings with feedback valid', () => {
+  const guide = readFileSync(new URL('../skills/app-cards-authoring/references/ui-design.md', import.meta.url), 'utf8')
+  const [scenario, components] = jsonFences(guide).map(block => JSON.parse(block[1]!))
+  expect(previewScenariosSchema.parse([scenario])[0]?.runs?.[0]?.state).toBe('failed')
+  const fixture = interactionFixture()
+  const surface = { ...fixture.ui.surfaces[0]!, formInitial: { concurrency: 4 }, components }
+  const doc = { ...fixture, actions: { applySettings: fixture.actions.apply! }, ui: { ...fixture.ui, surfaces: [surface] } }
+  validateUi(doc)
+  expect(components).toContainEqual(expect.objectContaining({ component: 'RunReceipt', actionId: 'applySettings' }))
+  expect(designHints(doc)).toEqual([])
+})
 
 describe('the shipped service-card reference', () => {
   it('reads the same declaration from LF and Windows CRLF checkouts', () => {

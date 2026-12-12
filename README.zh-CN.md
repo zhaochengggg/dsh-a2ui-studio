@@ -4,7 +4,7 @@
 
 把机器和应用交给 DeepSeek Harness 中的 Agent 管理。你交代目标与需求，Agent 可以完成机器登记、应用调查、知识记录和专属界面生成；插件把这些成果留给下一次使用。
 
-[English](README.md) · [下载 v0.3.4](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.4) · [安装与维护](docs/setup.zh-CN.md) · [完整使用故事](docs/story.md)
+[English](README.md) · [下载 v0.3.5](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.5) · [安装与维护](docs/setup.zh-CN.md) · [完整使用故事](docs/story.md)
 
 ## 1. 交代目标，Agent 完成纳管
 
@@ -43,33 +43,39 @@ Agent 读取应用、记录用途与位置，再提出适合这个应用的卡�
 | 能力 | 用途 |
 | --- | --- |
 | 机器目录 | 持久化记录、多条 SSH 连接、默认路径、连接探测与 @ 引用 |
-| 应用卡片 | 模型编写布局、数据绑定、条件控件与连续数值色阶 |
+| 应用卡片 | 自动排版或自由设计，支持模型切换、服务启停、监控对比、参数联动与任务执行 |
 | 持久化操作 | 卡片修订、发布审核、执行授权与操作回执 |
 | UI 扩展 | 标准组件不够时，使用自定义卡片扩展 |
 | 配套 skills | 教模型如何管理机器、编写卡片、开发扩展与验证真实界面 |
 
 这是 **A2UI-inspired** 的实现：模型描述结构化界面，宿主负责渲染；并不宣称完整兼容 A2UI 协议。自定义扩展包含代码，需要单独审查，不能等同于纯声明式布局。
 
+在 **设置 → 计算机 → 卡片生成模式** 手动选择，也可以从插件详情修改同一设置。默认「自动设计」由插件按业务意图生成界面；「自由设计」允许 Agent 编排目录组件。切换模式不重排已发布卡片，也不更改权限。切换推理模型需要应用提供真实的当前模型、候选和切换动作。[自动设计示例](apps/skills/app-cards-authoring/references/automatic.md)
+
+自动设计 v2 覆盖 12 类场景，按业务优先级安排读数、告警、动态列表和可回读的设置，兼容已保存的 v1 卡片。从源码验收：安装 Playwright 和浏览器后运行 `npm run test:gallery -- <截图目录>`，按三种宽度和两套主题检查 [模拟场景](apps/tests/auto-cases.ts)。打开输出目录中的 `index.html` 交互预览，操作只记录到本地内存。
+
 ## 安装
 
 原名 DSH Control Studio。安装包和插件标识暂时保留 `dsh-control-studio`，保证已有安装兼容；本次展示名称变更无需迁移数据或重新安装。
 
-**当前为预发布版。v0.3.4 支持 DSH `>=0.2.1-alpha.1 <0.3.0-0`。** [兼容测试矩阵](docs/compatibility.md)覆盖 Linux Web 和 Windows Desktop Beta `2.0.24-beta.2` 所带的 DSH `0.2.3-alpha.2` 核心。另见 [Windows 安装与能力边界](docs/windows.md)。非 DeepSeek 官方插件。
+**当前为预发布版。** v0.3.5 支持 DSH 0.2（从 `0.2.1-alpha.1` 起）和 0.3（从 `0.3.0-alpha.1` 起）。实测版本见[兼容测试矩阵](docs/compatibility.md)，另见 [Windows 安装与能力边界](docs/windows.md)。非 DeepSeek 官方插件。
+
+编辑自动设计 v2 卡片前，请确保宿主和客户端都加载了 v0.3.5 插件。安装后重启 DSH，并彻底刷新网页或重启桌面应用。已有 v1 卡片和自由设计卡片无需迁移。
 
 先下载并校验：
 
 ```sh
-curl -fL -o dsh-control-studio-0.3.4.tgz \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.4/dsh-control-studio-0.3.4.tgz
+curl -fL -o dsh-control-studio-0.3.5.tgz \
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.5/dsh-control-studio-0.3.5.tgz
 curl -fL -o SHA256SUMS \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.4/SHA256SUMS
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.5/SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
 确认输出 `OK` 后，以运行 DSH 的用户安装：
 
 ```sh
-dsh plugin --profile web add ./dsh-control-studio-0.3.4.tgz --allow-build=esbuild
+dsh plugin --profile web add ./dsh-control-studio-0.3.5.tgz --allow-build=esbuild
 dsh --profile web --dump-config
 ```
 

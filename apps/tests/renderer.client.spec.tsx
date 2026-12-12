@@ -133,7 +133,11 @@ describe('official core React adapter', () => {
     expect(createAppCatalog().functions.has('choose')).toBe(true)
     expect(createAppCatalog().functions.has('object')).toBe(true)
     expect(createAppCatalog().functions.has('eval')).toBe(false)
-    expect(createAppCatalog().components.size).toBe(25)
+    const { components } = createAppCatalog()
+    expect(components.has('ModelSwitch')).toBe(true)
+    expect(components.has('Collection')).toBe(true)
+    expect(components.has('ServiceActivity')).toBe(true)
+    expect(components.size).toBe(28)
   })
 
   it('renders Host-only health and expires it locally without a remote request', async () => {

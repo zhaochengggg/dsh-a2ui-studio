@@ -7,8 +7,6 @@
 - name: '@deepseek-ai/dsh-skill'
 - name: '@deepseek-ai/dsh-agent'
 - name: '@deepseek-ai/dsh-agent-loop'
-  config:
-    agents: []
 - name: '@deepseek-ai/dsh-subprocess-local'
 - name: '@deepseek-ai/dsh-user-questions'
 - name: 'dsh-control-studio/machines'

@@ -10,7 +10,8 @@ import type {} from '@deepseek-ai/dsh-user-questions'
 import type {} from '../../machines/contracts.ts'
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { Config, resolveConfig, type ResolvedConfig } from './config.ts'
+import { Config, currentDesignMode, resolveConfig, type ResolvedConfig } from './config.ts'
+import { assertDesignMode } from './design-policy.ts'
 import { AppCardRuns } from './runs.ts'
 import { resolveContexts } from './contexts.ts'
 import { parseDeclaration, resolveBinding } from './declaration.ts'
@@ -20,6 +21,7 @@ import { evaluateExpression } from './expression.ts'
 import { buildReview } from './review.ts'
 import { publishApproval, publishRejection } from './review-question.ts'
 import { AppCardStore } from './store.ts'
+import { assertDesign, designHints, type DesignHint } from './design-hints.ts'
 import { registerAppTools } from './tools.ts'
 import { registerPackagedSkill } from './skill.ts'
 import { validateUi } from './ui-catalog.ts'
@@ -29,7 +31,7 @@ import {DynamicExtensions,registerExtensionRoutes} from './extensions/dynamic-ho
 import {setDynamicProvider} from './extensions/dynamic-schema.ts'
 import {join} from 'node:path'
 import type {
-  AppCardNotificationFrame, CardProposal, CardSnapshot, ProposalId, RequestId, RunId, RunRecord,
+  AppCardNotificationFrame, CardDeclaration, CardProposal, CardSnapshot, ProposalId, RequestId, RunId, RunRecord,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -94,8 +96,11 @@ export class AppCardsService extends TypertRemoteService {
       await this.runs.dispose()
       this.store.close()
     }, 'app-cards: drain execution and close storage')
+    const config = this.config
     registerAppTools(this.ctx, {
+      get designMode() { return currentDesignMode(config) },
       read: id => this.readSnapshot(id),
+      assess: declaration => this.assess(declaration),
       propose: (value, revision, askRef) => this.propose(value, revision, askRef),
       review: (id, agent, signal) => this.review(id, agent, signal),
       invoke: (id, revision, action, input, requestId) => this.invokeAction(id, revision, action, input, requestId, false),
@@ -145,13 +150,21 @@ export class AppCardsService extends TypertRemoteService {
     return snapshot
   }
 
+  /** Compare only with the active version; never run probes to review copy. */
+  private async assess(declaration: CardDeclaration): Promise<DesignHint[]> {
+    this.bound(declaration)
+    const prior = declaration.revision > 1 ? await this.store.current(declaration.machineId) : null
+    assertDesignMode(currentDesignMode(this.config), declaration, prior?.declaration)
+    return designHints(declaration, prior?.declaration)
+  }
+
   /** Prepare a model-authored candidate without executing or authorizing it.
    * @param value - candidate declaration JSON.
    * @param expectedRevision - current shared version.
    * @param askRef - originating user need.
    * @returns inert proposal identifiers and exact execution digest.
    */
-  private async propose(value: unknown, expectedRevision: number, askRef: string): Promise<CardProposal> {
+  private async propose(value: unknown, expectedRevision: number, askRef: string): Promise<{ proposal: CardProposal; hints: DesignHint[] }> {
     this.assertLive()
     this.bound(value)
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || askRef.trim() === '') {
@@ -161,6 +174,8 @@ export class AppCardsService extends TypertRemoteService {
     if (declaration.revision !== expectedRevision + 1) throw new AppCardError('REVISION_CONFLICT', 'Candidate revision must be expectedRevision + 1')
     if (this.store.head(declaration.machineId).revision !== expectedRevision) throw new AppCardError('REVISION_CONFLICT', 'The machine declaration changed')
     validateUi(declaration)
+    const hints = await this.assess(declaration)
+    assertDesign(hints)
     const contexts = await resolveContexts(declaration, this.ctx.machineMgmt, this.config.hostRoots, this.config.maxJsonBytes)
     const proposal: CardProposal = {
       id: randomUUID() as ProposalId, declaration, expectedRevision, contexts, askRef,
@@ -169,7 +184,7 @@ export class AppCardsService extends TypertRemoteService {
     }
     await this.store.propose(proposal)
     this.notify(declaration.machineId, 'declaration')
-    return proposal
+    return {proposal, hints}
   }
 
   /** Render an inert draft with all actions disabled. Never runs its probes. */
@@ -188,12 +203,17 @@ export class AppCardsService extends TypertRemoteService {
     this.assertLive()
     const proposal = await this.store.proposal(validatedUuid(id) as ProposalId)
     const prior = await this.store.current(proposal.declaration.machineId)
+    // Old pending drafts also pass through here, including the grant reuse path.
+    validateUi(proposal.declaration)
+    assertDesignMode(currentDesignMode(this.config), proposal.declaration, prior?.declaration)
+    assertDesign(designHints(proposal.declaration,prior?.declaration))
     const reused = this.store.reusableEvidence(proposal.declaration.machineId, proposal.executionDigest)
     if (reused !== undefined) {
       await this.serial(proposal.declaration.machineId, async () => {
         const contexts = await resolveContexts(proposal.declaration, this.ctx.machineMgmt, this.config.hostRoots, this.config.maxJsonBytes)
         if (executionDigest(proposal.declaration, contexts) !== proposal.executionDigest) throw new AppCardError('CONTEXT_CHANGED', 'Execution identity changed before publication')
         signal.throwIfAborted()
+        assertDesignMode(currentDesignMode(this.config), proposal.declaration, prior?.declaration)
         await this.store.publish(proposal, reused)
         this.notify(proposal.declaration.machineId, 'declaration')
       })
@@ -229,6 +249,8 @@ export class AppCardsService extends TypertRemoteService {
         throw new AppCardError('CONTEXT_CHANGED', 'The execution context changed during review; prepare a new proposal')
       }
       signal.throwIfAborted()
+      // A user can switch modes while an execution approval is open.
+      assertDesignMode(currentDesignMode(this.config), frozen.declaration, prior?.declaration)
       await this.store.publish(frozen, {
         questionId, sessionId: agent.id, selected: approve, approvedAt: Date.now(),
       })

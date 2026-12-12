@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
 import { StrictMode, useSyncExternalStore } from 'react'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { CardDeclaration, CardSnapshot, MachineId, RequestId, RunId, RunRecord } from '../src/types.ts'
 import { AppCardsController, type AppCardsRemotePort } from '../src/client/controller.ts'
 import { AppCards, type AppCardsProps } from '../src/client/AppCards.tsx'
+import { interactionFixture } from './interaction-fixture.ts'
 
 const first = 'first' as MachineId
 const second = 'second' as MachineId
@@ -60,6 +61,7 @@ function props(controller: AppCardsController, machineId = first, openKey = 1, r
     useAppCards: selector => useSyncExternalStore(controller.subscribe,
       () => selector(controller.getSnapshot())),
     openCards: controller.open, invokeCard: controller.invoke, cancelRun: controller.cancel,
+    refreshCards: controller.refresh, previewCard: vi.fn(),
     rereadCards: () => { controller.reread() },
     useSessions: selector => selector({
       phase: 'ready', ids: [], byId: {}, current: undefined,
@@ -73,6 +75,76 @@ function props(controller: AppCardsController, machineId = first, openKey = 1, r
 }
 
 describe('selected-machine application lifecycle', () => {
+  it('preserves a dirty form and the pending action lock on directory refresh, but resets on reopen', async () => {
+    const { controller, remote } = setup()
+    remote.read.mockImplementation(async machineId => ({ ok: true, value: {
+      ...snapshot(machineId), declaration: { ...interactionFixture(), machineId }, actions: { apply: { enabled: true } },
+    } }))
+    const invoke = Promise.withResolvers<RemoteResult<RunRecord>>()
+    remote.invoke.mockReturnValueOnce(invoke.promise)
+    const panel = (opening: number, refresh: number) => <StrictMode><AppCards {...props(controller, first, opening, refresh)} /></StrictMode>
+    const view = render(panel(1, 0))
+    const input = await screen.findByRole<HTMLInputElement>('spinbutton', { name: '两卡功耗上限（W）' })
+    const apply = screen.getByRole<HTMLButtonElement>('button', { name: '应用（模拟）' })
+    await waitFor(() => expect(apply.disabled).toBe(false))
+    fireEvent.change(input, { target: { value: '215' } })
+    fireEvent.click(apply)
+    expect(remote.invoke).toHaveBeenCalledOnce()
+    const declaration = controller.getSnapshot().data?.declaration
+    view.rerender(panel(1, 1))
+    view.rerender(panel(1, 1))
+    await waitFor(() => expect(remote.read).toHaveBeenCalledTimes(4))
+    expect(remote.refresh).toHaveBeenCalledTimes(2)
+    expect(controller.getSnapshot().data?.declaration).toBe(declaration)
+    expect(screen.getByRole('spinbutton')).toBe(input)
+    expect(input.value).toBe('215')
+    expect(apply.disabled).toBe(true)
+    act(() => controller.invoke('apply', {}))
+    expect(remote.invoke).toHaveBeenCalledOnce()
+    await act(async () => invoke.resolve({ ok: true, value: run() }))
+    await waitFor(() => expect(apply.disabled).toBe(false))
+    expect(input.value).toBe('215')
+    view.rerender(panel(2, 1))
+    expect((await screen.findByRole<HTMLInputElement>('spinbutton')).value).toBe('200')
+    expect(remote.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  it('retains both event watermarks across refresh keys, hides stale data, and resets on a new open', async () => {
+    const { controller, remote } = setup()
+    remote.read.mockResolvedValue({ ok: true, value: snapshot(first, 2, 5) })
+    controller.open(first, 1, 0)
+    await waitFor(() => expect(controller.getSnapshot().pending).toBe(false))
+    await act(async () => controller.changed({ machineId: first, revision: 2, sequence: 5, kind: 'observation' }))
+    for (const stale of [snapshot(first, 2, 4), snapshot(first, 1, 5)]) {
+      remote.read.mockResolvedValue({ ok: true, value: stale })
+      controller.open(first, 1, stale.sequence)
+      await waitFor(() => expect(controller.getSnapshot().error).toContain('older'))
+      expect(controller.getSnapshot().data).toBeNull()
+    }
+    expect(remote.refresh).toHaveBeenCalledOnce()
+    controller.open(first, 2, 5)
+    await waitFor(() => expect(controller.getSnapshot().data?.revision).toBe(1))
+    expect(remote.refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores an older refresh failure but hides health when the latest check fails', async () => {
+    const { controller, remote } = setup()
+    controller.open(first, 1, 0)
+    await waitFor(() => expect(controller.getSnapshot().pending).toBe(false))
+    const old = Promise.withResolvers<RemoteResult<readonly RunRecord[]>>()
+    remote.refresh.mockReturnValueOnce(old.promise)
+    controller.open(first, 1, 1)
+    await waitFor(() => expect(remote.refresh).toHaveBeenCalledTimes(2))
+    controller.open(first, 1, 2)
+    await waitFor(() => expect(controller.getSnapshot().pending).toBe(false))
+    await act(async () => old.reject(new Error('old failure')))
+    expect(controller.getSnapshot().data?.machineId).toBe(first)
+    remote.refresh.mockRejectedValueOnce(new Error('latest failure'))
+    controller.open(first, 1, 3)
+    await waitFor(() => expect(controller.getSnapshot().error).toBe('latest failure'))
+    expect(controller.getSnapshot().data).toBeNull()
+  })
+
   it('checks exactly once per selected open/manual key, including StrictMode effects', async () => {
     const { controller, remote } = setup()
     const rendered = render(<StrictMode><AppCards {...props(controller)} /></StrictMode>)

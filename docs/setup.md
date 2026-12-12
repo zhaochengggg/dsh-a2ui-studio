@@ -6,13 +6,19 @@ DSH A2UI Studio keeps the installation ID `dsh-control-studio`. Existing install
 
 Verified on Linux (DSH `0.2.1-alpha.1` and `0.2.1-rc.2`) and Windows Desktop Beta `2.0.18-beta.1` (DSH `0.2.1-rc.2`, Node `24.21.0`). See [Windows setup and limits](windows.md). Node `22.13` is the API minimum, not a tested configuration. Newer DSH releases are not automatically compatible.
 
-Release `0.3.4` adds a continuous host compatibility range, `>=0.2.1-alpha.1 <0.3.0-0`. See the [runtime matrix](compatibility.md). Upgrade the bundle in the existing profile; no machine, SSH, or app-card data migration is required.
+Release `0.3.5` supports DSH `>=0.2.1-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`. Release `0.3.4` covers the 0.2 line only. See the [runtime matrix](compatibility.md). Upgrade the bundle in the existing profile; no machine, SSH, or app-card data migration is required.
 
 Follow the [download, checksum, and installation steps](../README.md#install). Run as the user who runs DSH, using the intended profile. SSH checks require `ssh`, `ssh-keyscan`, and `ssh-keygen`; optional libvirt observation requires `virsh`.
 
 `--allow-build=esbuild` permits that dependency's installation script for the extension builder, not arbitrary dependency scripts. The command was verified with pnpm 11. For older pnpm, follow its instructions to approve esbuild in the profile and retry. Review the package source before allowing scripts.
 
 Use the release `.tgz`, not GitHub's source archive or a git package specifier. npm distribution is not currently provided.
+
+## Card generation
+
+Select **Settings → 计算机 → 卡片生成模式**. Automatic (default) arranges readings, alerts, live lists and controls by priority; Free lets the agent compose components directly. Switching modes does not rewrite published cards or change permissions.
+
+To edit Automatic v2 cards, both host and client must load the v0.3.5 plugin. Restart DSH after upgrading, then fully reload any open Web clients or restart the desktop app. Existing v1 cards remain supported.
 
 ## Execution permissions
 

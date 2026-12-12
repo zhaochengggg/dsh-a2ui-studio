@@ -24,6 +24,7 @@ import {
 } from '@a2ui/web_core/v0_9'
 import { z } from 'zod/v3'
 import {previewScenariosSchema,previewSnapshot} from './preview.ts'
+import {collectionSchema,validateCollection,validateSingleInput as validateModelInput} from './collection.ts'
 import type { CardDeclaration, JsonValue } from './types.ts'
 import {visualFields,visualNumber,visualBoolean,visualText} from './visual-schema.ts'
 import {installedExtensions} from './extensions/installed.ts'
@@ -52,6 +53,39 @@ const action = z.union([
 ]).describe(ActionSchema.description ?? '')
 const accessibility = z.object({ label: text.optional(), description: text.optional() }).strict()
 const common = { accessibility: accessibility.optional(), ...uiCommon }
+const modelField = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/u).refine(validPath)
+// Keep the exact model ID used for confirmation and invocation. Never silently
+// trim or normalize IDs coming from an application.
+export const modelIdSchema = z.string().min(1).max(512).refine(id =>
+  id === id.trim() && !/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(id), 'Invalid model ID')
+export const modelOptionsSchema = z.array(modelIdSchema).max(1024)
+const modelOptions = z.union([modelOptionsSchema.min(1), path])
+// A2UI's GenericBinder recognizes path-bearing unions as dynamic bindings.
+// A bare object schema would resolve to the path object itself, not its value.
+const observedModel = z.union([path, z.never()])
+const modelSwitch = z.object({
+  ...common, label: z.string().min(1).max(40).optional(),
+  checkId: z.string().min(1), current: observedModel, options: modelOptions,
+  serviceCheckId:z.string().min(1).optional(),
+  actionId: z.string().min(1), inputKey: modelField, confirm: z.string().min(1).max(240).optional(),
+}).strict()
+
+function validateModelSwitch(doc: CardDeclaration, appId: string, control: z.infer<typeof modelSwitch>) {
+  if(control.serviceCheckId&&doc.checks[control.serviceCheckId]?.appId!==appId)throw Error('Unrelated service check')
+  const {checkId, actionId, inputKey, current, options} = control
+  if (doc.checks[checkId]?.appId !== appId) throw Error('ModelSwitch requires a check owned by this application')
+  const prefix = '/checks/' + checkId + '/value/'
+  for (const binding of Array.isArray(options) ? [current] : [current, options]) {
+    if (!binding.path.startsWith(prefix) || binding.path.slice(prefix.length).split('/').some(key => !key)) {
+      throw Error('ModelSwitch requires fields of ' + prefix)
+    }
+  }
+  const action = doc.actions[actionId]
+  if (!action || action.appId !== appId || !action.invalidates.includes(checkId)) {
+    throw Error('ModelSwitch requires a local action invalidating ' + checkId)
+  }
+  validateModelInput(action.input, inputKey)
+}
 const number = uiNumber
 const base = <T extends z.ZodRawShape>(schema: z.ZodObject<T>) => {
   const { weight: _weight, accessibility: _accessibility, ...shape } = schema.shape
@@ -60,7 +94,7 @@ const base = <T extends z.ZodRawShape>(schema: z.ZodObject<T>) => {
 
 const apis: ComponentApi[] = [
   { name: 'Row', schema: base(RowApi.schema) },
-  { name: 'Grid', schema: base(RowApi.schema).extend({columns:z.number().int().min(1).max(6).optional()}) },
+  { name: 'Grid', schema: base(RowApi.schema).extend({columns:z.number().int().min(1).max(6).optional(),previewCount:z.number().int().min(1).max(8).optional()}) },
   { name: 'Column', schema: base(ColumnApi.schema) },
   { name: 'Card', schema: base(CardApi.schema).extend({...visualFields,warning:visualBoolean.optional(),warningText:visualText.optional()}) },
   { name: 'List', schema: base(ListApi.schema) },
@@ -75,6 +109,7 @@ const apis: ComponentApi[] = [
   { name: 'Divider', schema: base(DividerApi.schema) },
   { name: 'Table', schema: z.object({
     ...common,
+    previewCount:z.number().int().min(1).max(12).optional(),
     columns: z.array(z.object({ title: text, key: z.string().min(1) }).strict()).min(1),
     rows: z.union([z.array(z.record(z.unknown())), path]).describe(DynamicValueSchema.description ?? ''),
   }).strict() },
@@ -94,6 +129,7 @@ const apis: ComponentApi[] = [
   { name: 'ChoicePicker', schema: base(ChoicePickerApi.schema)
     .omit({ checks: true, isValid: true, validationErrors: true, filterable: true, displayStyle: true })
     .extend({
+      adaptive:z.boolean().optional(),
       label: text.optional(),
       value: strings,
       options: z.array(z.object({ label: text, value: z.string() }).strict()),
@@ -104,10 +140,18 @@ const apis: ComponentApi[] = [
     child: componentId(),
     variant: z.enum(['default', 'primary', 'borderless', 'danger']).optional(),
     confirm: text.optional(),
+    requiresFresh: z.string().min(1).optional(),
+    lifecycle: z.enum(['start','stop','restart']).optional(),
+    phase:z.enum(['running','stopped','loading','failed']).optional(),
     validateForm:z.boolean().optional(),
     action,
   }).strict() },
-  { name: 'Status', schema: z.object({ ...common, checkId: z.string().min(1), variant:z.enum(['compact','detailed']).optional() }).strict() },
+  { name: 'Status', schema: z.object({ ...common, checkId: z.string().min(1), variant:z.enum(['compact','detailed','service']).optional() }).strict() },
+  { name: 'ModelSwitch', schema: modelSwitch },
+  { name: 'Collection', schema:collectionSchema },
+  { name: 'ServiceActivity', schema:z.object({
+    checkId:z.string().min(1),progress:observedModel.optional(),error:observedModel.optional(),
+  }).strict() },
   { name: 'RunReceipt', schema: z.object({ ...common, actionId:z.string().min(1).optional(), actionIds:z.array(z.string().min(1)).min(1).max(32).optional(), empty:z.enum(['hidden','label']).optional() }).strict() },
 ]
 apis.push(...extensionApis(installedExtensions,apis.map(a=>a.name)))
@@ -117,6 +161,7 @@ const surfaceSchema = z.object({
   id: z.string().min(1),
   appId: z.string().min(1),
   order: z.number().finite(),
+  intent: z.record(z.unknown()).optional(),
   formInitial: z.record(z.unknown()),
   components: z.array(componentEnvelope).min(1).max(512),
 }).strict()
@@ -146,9 +191,10 @@ export function createAppCatalog(): Catalog<ComponentApi> {
 /**
  * Reject unsupported UI fields, unsafe writes, unresolved references, and cycles.
  * @param declaration - declaration whose execution and JSON fields the Host parser validates.
+ * @param requireReachable - only newly authored Panel surfaces reject unused components.
  * @throws when the UI cannot be rendered safely in the DSH catalog.
  */
-export function validateUi(declaration: CardDeclaration): void {
+export function validateUi(declaration: CardDeclaration, requireReachable?: ReadonlySet<string>): void {
   for(const scenario of declaration.ui.previewScenarios??[])previewSnapshot(declaration,scenario)
   const apis=catalogApis()
   const ui = uiSchema.parse(declaration.ui)
@@ -199,10 +245,23 @@ export function validateUi(declaration: CardDeclaration): void {
       }
       if((component==='Slider'||component==='NumberField') && typeof props['min']==='number' && typeof props['max']==='number' && props['max']<=props['min']) throw new Error(`Input ${id} requires max > min`)
       if (component === 'Button') {
+        if ((props['lifecycle']||props['phase']) && !props['requiresFresh']) throw Error('Lifecycle buttons require requiresFresh')
+        if (props['lifecycle'] && props['phase']) throw Error('Phase and lifecycle are mutually exclusive')
+        if (props['requiresFresh'] && declaration.checks[String(props['requiresFresh'])]?.appId !== surface.appId) {
+          throw Error('Button requiresFresh must name a check owned by this application')
+        }
         const event = action.parse(props['action']).event
         if (declaration.actions[event.context.actionId]?.appId !== surface.appId) {
           throw new Error(`Unknown action for app ${surface.appId}: ${event.context.actionId}`)
         }
+      }
+      if (component === 'ModelSwitch') validateModelSwitch(declaration, surface.appId, modelSwitch.parse(properties))
+      if (component === 'Collection') validateCollection(declaration,surface.appId,properties)
+      if (component === 'ServiceActivity') {
+        const key=String(props.checkId)
+        const paths=[props.progress,props.error].filter(Boolean) as {path:string}[]
+        if (!paths.length || declaration.checks[key]?.appId!==surface.appId ||
+          paths.some(p=>!p.path.startsWith('/checks/'+key+'/value/')))throw Error('ServiceActivity needs fields of its own check')
       }
       if (component === 'Status' && declaration.checks[String(props['checkId'])]?.appId !== surface.appId) {
         throw new Error(`Unknown check for app ${surface.appId}: ${String(props['checkId'])}`)
@@ -225,7 +284,12 @@ export function validateUi(declaration: CardDeclaration): void {
       visiting.delete(id)
       visited.add(id)
     }
-    for (const id of references.keys()) visit(id, 0)
+    if (requireReachable?.has(surface.id)) {
+      visit('root', 0)
+      for (const id of references.keys()) if (!visited.has(id)) throw new Error(`Unreachable Panel component: ${id}`)
+    } else {
+      for (const id of references.keys()) visit(id, 0)
+    }
   }
 }
 

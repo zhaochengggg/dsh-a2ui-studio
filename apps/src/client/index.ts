@@ -10,7 +10,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 
 import appCardsRemote from '../remote.ts'
-import {text as stylesheet} from './app-cards.module.css'
 import { AppCards, type AppCardsInjected } from './AppCards.tsx'
 import { AppCardsController } from './controller.ts'
 import { startNotifications } from './notifications.ts'
@@ -31,8 +30,6 @@ export const inject = ['remote', 'slots', 'sessions']
  */
 export async function apply(ctx: ClientContext,mounted=false): Promise<() => Promise<void>> {
   await loadDynamicExtensions()
-  const style=document.createElement('style');style.textContent=stylesheet;document.head.append(style)
-  ctx.effect(()=>()=>style.remove(),'app-cards: stylesheet')
   const disposeRemote = mounted?async()=>{}:await ctx.remote.$mount(appCardsRemote)
   const remote = ctx.get('remote.appCards') as ClientRemote['appCards']
   const controller = new AppCardsController(remote, (error) => {

@@ -1,7 +1,7 @@
 import {Component,type ReactNode} from 'react'
 import {TelemetryGauge} from './telemetry/client.tsx'
 import {installedApis} from './installed.ts'
-export interface ExtensionViewProps {value:(name:string)=>unknown;has:(name:string)=>boolean;child:(node:unknown)=>ReactNode;raw:Record<string,unknown>;fresh:boolean;ariaLabel?:string}
+export interface ExtensionViewProps {value:(name:string)=>unknown;has:(name:string)=>boolean;child:(node:unknown)=>ReactNode;raw:Record<string,unknown>;fresh:boolean;quality?:import('../client/quality.ts').Quality;ariaLabel?:string}
 export const extensionViews:Record<string,(p:ExtensionViewProps)=>ReactNode>={
  'telemetry.v1.Gauge':TelemetryGauge,
 }

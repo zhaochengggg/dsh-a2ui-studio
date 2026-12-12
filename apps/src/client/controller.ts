@@ -34,7 +34,9 @@ export interface AppCardsChanged {
 export class AppCardsController {
   private snapshot: AppCardsView = { machineId: null, data: null, pending: false, error: null }
   private readonly listeners = new Set<() => void>()
-  private key: string | undefined
+  private openKey: string | number | undefined
+  private refreshKey: string | number | undefined
+  private checking = false
   private generation = 0
   private readGeneration = 0
   private active = false
@@ -81,30 +83,39 @@ export class AppCardsController {
   open = (machineId: MachineId, openKey: string | number, refreshKey: string | number): (() => void) => {
     if (this.disposed) throw new Error('App-cards controller is disposed')
     this.active = true
-    const key = JSON.stringify([machineId, openKey, refreshKey])
-    if (this.key !== key) {
-      this.key = key
+    // A directory refresh is not a new session. Keep the mounted form, admission
+    // lock and notification watermarks until the machine or opening changes.
+    const opening = this.snapshot.machineId !== machineId || this.openKey !== openKey
+    if (opening) {
+      this.openKey = openKey
       this.minimumSequence = 0
       this.minimumRevision = 0
       this.actionPending = false
-      const generation = ++this.generation
+      this.refreshing = false
+      this.generation++
       this.publish({ machineId, data: null, pending: true, error: null })
-      void this.checkOnOpen(generation)
+    }
+    if (opening || this.refreshKey !== refreshKey) {
+      this.refreshKey = refreshKey
+      void this.checkOnOpen(this.generation, refreshKey)
     }
     const generation = this.generation
     this.schedule()
-    return () => { if (generation === this.generation) {this.active = false; clearTimeout(this.timer)} }
+    return () => { if (generation === this.generation && refreshKey === this.refreshKey) {this.active = false; clearTimeout(this.timer)} }
   }
 
   /** Explicit refresh or declared visible-only monitoring; never overlaps admissions. */
   refresh = (): void => {
-    if(!this.active || this.disposed || this.refreshing) return
+    if(!this.active || this.disposed || this.refreshing || this.checking) return
     const data=this.snapshot.data
     if(!data?.declaration) return
     this.refreshing=true
     const generation=this.generation
-    void this.remote.refresh(data.machineId,data.revision,randomUUID()).then(unwrap).then(()=>this.read(generation))
-      .catch(error=>this.fail(error,generation)).finally(()=>{this.refreshing=false;this.schedule()})
+    void this.remote.refresh(data.machineId,data.revision,randomUUID()).then(unwrap).then(()=>{
+      if (this.current(generation)) return this.read(generation)
+    }).catch(error=>this.fail(error,generation)).finally(()=>{
+      if (generation === this.generation) { this.refreshing=false; this.schedule() }
+    })
   }
 
   private schedule(): void {
@@ -161,7 +172,7 @@ export class AppCardsController {
       } catch (error: unknown) {
         this.fail(error, generation)
       } finally {
-        if (generation === this.generation) this.actionPending = false
+        if (generation === this.generation) this.release('actionPending')
       }
     })()
   }
@@ -182,7 +193,7 @@ export class AppCardsController {
       } catch (error: unknown) {
         this.fail(error, generation)
       } finally {
-        if (generation === this.generation) this.actionPending = false
+        if (generation === this.generation) this.release('actionPending')
       }
     })()
   }
@@ -197,28 +208,37 @@ export class AppCardsController {
     this.listeners.clear()
   }
 
-  private async checkOnOpen(generation: number): Promise<void> {
+  private release(lock: 'checking' | 'actionPending'): void {
+    this[lock] = false
+    if (this.snapshot.pending && !this.checking && !this.actionPending) this.publish({ ...this.snapshot, pending: false })
+  }
+
+  private async checkOnOpen(generation: number, refreshKey: string | number): Promise<void> {
+    this.checking = true
+    const latest = () => generation === this.generation && refreshKey === this.refreshKey
     try {
       const data = await this.read(generation)
-      if (!data?.declaration || !this.current(generation)) return
-      this.publish({ ...this.snapshot, pending: true })
+      if (!data?.declaration || !latest() || !this.current(generation)) return
       unwrap(await this.remote.refresh(data.machineId, data.revision, randomUUID()))
-      if (this.current(generation)) await this.read(generation)
+      if (latest() && this.current(generation)) await this.read(generation)
     } catch (error: unknown) {
-      this.fail(error, generation)
+      if (latest()) this.fail(error, generation)
+    } finally {
+      if (latest()) this.release('checking')
     }
   }
 
   private async read(generation: number): Promise<CardSnapshot | null> {
     const machineId = this.snapshot.machineId
-    if (machineId === null) return null
+    if (machineId === null || !this.current(generation)) return null
     const readGeneration = ++this.readGeneration
-    this.publish({ ...this.snapshot, pending: this.snapshot.data===null || this.actionPending, error: null })
-    const data = unwrap(await this.remote.read(machineId))
+    this.publish({ ...this.snapshot, pending: this.snapshot.data===null || this.actionPending || this.checking, error: null })
+    const result = await this.remote.read(machineId)
     // A notification may start a newer read while this response is in flight.
     // Ignore the superseded response before checking sequence, rather than clearing
     // the entire card tree (which would destroy unsaved form values).
     if (!this.current(generation) || readGeneration !== this.readGeneration) return null
+    const data = unwrap(result)
     if (data.machineId !== machineId) throw new Error('App-card response belongs to another machine')
     if (data.revision < this.minimumRevision || data.sequence < this.minimumSequence) {
       throw new Error('App-card response is older than the latest Host notification')
@@ -239,7 +259,7 @@ export class AppCardsController {
     if (readGeneration === this.readGeneration) {
       const previous = this.snapshot.data
       const declaration = previous?.revision === data.revision ? previous.declaration : data.declaration
-      this.publish({ machineId, data: { ...data, declaration }, pending: false, error: null })
+      this.publish({ machineId, data: { ...data, declaration }, pending: this.actionPending || this.checking, error: null })
       this.schedule()
     }
     return data

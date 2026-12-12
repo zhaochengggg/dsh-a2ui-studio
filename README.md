@@ -4,7 +4,7 @@
 
 A DeepSeek Harness plugin for delegating machine and application management to your agent. Describe the target and the job; the agent can register the machine, investigate its applications, save what matters, and build an interface you can use again.
 
-[中文](README.zh-CN.md) · [Download v0.3.4](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.4) · [Setup](docs/setup.md) · [End-to-end walkthrough](docs/story.md)
+[中文](README.zh-CN.md) · [Download v0.3.5](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.5) · [Setup](docs/setup.md) · [End-to-end walkthrough](docs/story.md)
 
 ## 1. Tell the agent what to manage
 
@@ -43,10 +43,14 @@ Another application: [dual-GPU monitoring and power controls](docs/gpu-walkthrou
 | Capability | What it gives you |
 | --- | --- |
 | Machine directory | Persistent records, multiple SSH paths, default connection, health checks, and @ references |
-| Application cards | Model-authored layouts, data bindings, conditional controls, and numeric color scales |
+| Application cards | Automatic or custom layouts, model switching, service controls, comparisons, settings and tasks |
 | Persistent operations | Card revisions, publication review, execution permissions, and action receipts |
 | Extensible UI | A component catalog plus custom card extensions when standard components are insufficient |
 | Agent skills | Machine management, card authoring, and extension development guidance shipped with the plugin |
+
+Select **Settings → 计算机 → 卡片生成模式** or use the same setting in the plugin details. **Automatic** (default) compiles a structured intent; **Free** lets the agent compose catalog components. Changing modes leaves published cards and permissions intact. Model switching requires an actual current-model observation, candidates and a switch action in the managed application.
+
+[Automatic v2](apps/skills/app-cards-authoring/references/automatic.md) prioritizes key readings across 12 use cases, surfaces alerts, and supports live lists and controls that read back applied settings. To preview the [sample scenarios](apps/tests/auto-cases.ts) from a source checkout, install Playwright and its browser, run `npm run test:gallery -- <output-dir>` and open `index.html` there. The gallery tests three widths and two themes; actions only update local memory.
 
 The UI follows an **A2UI-inspired** approach: the agent describes a structured interface and the host renders it. This is not a claim of full A2UI protocol compatibility. Custom extensions are a separate, code-bearing capability and should be reviewed accordingly.
 
@@ -54,22 +58,24 @@ The UI follows an **A2UI-inspired** approach: the agent describes a structured i
 
 Previously called DSH Control Studio. The install/package ID remains `dsh-control-studio` for compatibility; existing installations need no migration for this branding change.
 
-**Prerelease. v0.3.4 supports DSH `>=0.2.1-alpha.1 <0.3.0-0`.** The [compatibility matrix](docs/compatibility.md) lists tested hosts, including the `0.2.3-alpha.2` core bundled with Windows Desktop Beta `2.0.24-beta.2`. See [Windows setup and limits](docs/windows.md). Independent community project, not an official DeepSeek plugin.
+**Prerelease.** v0.3.5 supports DSH 0.2 (from `0.2.1-alpha.1`) and 0.3 (from `0.3.0-alpha.1`). See the [compatibility matrix](docs/compatibility.md) for tested hosts and [Windows setup and limits](docs/windows.md). Independent community project, not an official DeepSeek plugin.
+
+Before editing Automatic v2 cards, make sure the host and client both load the v0.3.5 plugin. Restart DSH, then fully reload the browser or restart the desktop app. Existing v1 and Free cards need no migration.
 
 Download and verify the prebuilt package:
 
 ```sh
-curl -fL -o dsh-control-studio-0.3.4.tgz \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.4/dsh-control-studio-0.3.4.tgz
+curl -fL -o dsh-control-studio-0.3.5.tgz \
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.5/dsh-control-studio-0.3.5.tgz
 curl -fL -o SHA256SUMS \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.4/SHA256SUMS
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.5/SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
 After the checksum reports `OK`, install as the DSH user:
 
 ```sh
-dsh plugin --profile web add ./dsh-control-studio-0.3.4.tgz --allow-build=esbuild
+dsh plugin --profile web add ./dsh-control-studio-0.3.5.tgz --allow-build=esbuild
 dsh --profile web --dump-config
 ```
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -23,7 +24,8 @@ import UserQuestions from '@deepseek-ai/dsh-user-questions'
 import type { AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import MachineManagement from '../../machines/index.mjs'
 import AppCards from '../src/index.ts'
-import type { CardDeclaration, ExecOperation, MachineId, RunRecord } from '../src/types.ts'
+import type { Config, DesignMode } from '../src/config.ts'
+import type { CardComponent, CardDeclaration, ExecOperation, MachineId, RunRecord } from '../src/types.ts'
 
 const execute = promisify(execFile)
 const cleanups: (() => Promise<void>)[] = []
@@ -32,7 +34,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-async function boot() {
+async function boot(designMode?: Config['designMode']) {
   const directory = await mkdtemp(fileURLToPath(new URL('./fixtures/.host-', import.meta.url)))
   cleanups.push(() => rm(directory, { recursive: true, force: true }))
   const catalogPath = join(directory, 'catalog')
@@ -57,7 +59,9 @@ async function boot() {
     ['@deepseek-ai/dsh-skill', SkillRegistry], ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop], ['@deepseek-ai/dsh-subprocess-local', LocalSubprocess],
     ['@deepseek-ai/dsh-user-questions', UserQuestions], ['dsh-control-studio/machines', MachineManagement],
-    ['@deepseek-ai/dsh-app-cards', AppCards],
+    ['@deepseek-ai/dsh-app-cards', designMode === undefined ? AppCards : class extends AppCards {
+      constructor(ctx: Context, config: Config) { super(ctx, { ...config, designMode }) }
+    }],
   ])
   ctx.loader.internal = {
     version: 'v2',
@@ -126,6 +130,36 @@ async function settled(ctx: Context, receipt: RunRecord): Promise<RunRecord> {
 }
 
 describe('application cards through real Loader composition', () => {
+  it('reads live mode for validation, proposals and past drafts, even when the existing grant can be reused', async () => {
+    let mode: DesignMode = 'free'
+    const { ctx, candidate, call, requests } = await boot({ get: () => mode })
+    const propose = (doc: CardDeclaration) => call('app_cards_propose', {
+      declaration_json: JSON.stringify(doc), expected_revision: doc.revision - 1, ask_ref: 'Update card layout',
+    })
+    const publish = (proposal: Record<string, unknown>) => call('app_cards_publish', { proposal_id: proposal.proposalId })
+    const first = await propose(candidate)
+    mode = 'auto'
+    expect((await call('app_cards_describe', {})).mode).toBe('auto')
+    await expect(publish(first)).rejects.toThrow(/自动设计/)
+    expect(requests).toHaveLength(0)
+    mode = 'free'
+    await publish(first)
+    const edited = {
+      ...candidate, revision: 2,
+      ui: { ...candidate.ui, surfaces: candidate.ui.surfaces.map(s => ({ ...s, order: 22 })) },
+    }
+    const pending = await propose(edited)
+    mode = 'auto'
+    const invalid = await call('app_cards_describe', {declaration_json: JSON.stringify(edited)})
+    expect(invalid).toMatchObject({valid:false, error:expect.stringMatching(/自动设计/)})
+    await expect(propose(edited)).rejects.toThrow(/自动设计/)
+    await expect(publish(pending)).rejects.toThrow(/自动设计/)
+    expect((await ctx.appCards.read(candidate.machineId)).revision).toBe(1)
+    await publish(await propose({ ...candidate, revision: 2, apps: {example: {name: 'Updated app'}} }))
+    expect((await ctx.appCards.read(candidate.machineId)).revision).toBe(2)
+    expect(requests).toHaveLength(1)
+  }, 30000)
+
   it('makes the packaged skill discoverable and unloads only its own contribution', async () => {
     const { ctx, handle } = await boot()
     expect(AppCards.inject).toContain('skills')
@@ -150,6 +184,100 @@ describe('application cards through real Loader composition', () => {
     await entry.fiber.dispose()
     expect(await ctx.skills.get('app-cards-authoring')).toBeUndefined()
     expect(ctx.tools.schemas().some(tool => tool.name.startsWith('app_cards_'))).toBe(false)
+  }, 30000)
+
+  it('exposes Panel recipes and reports the same non-authorizing hints at validation and proposal', async () => {
+    const { ctx, candidate, call, requests } = await boot()
+    const overview = await call('app_cards_describe', {})
+    expect(overview.topics).toContain('design')
+    expect(overview.components).not.toContain('Panel')
+    const guide = await call('app_cards_describe', { topic: 'design' })
+    expect(guide.panelFields).toEqual(expect.arrayContaining(['title', 'metrics', 'controls', 'actions', 'receipt']))
+    expect(guide.examples).toEqual(expect.arrayContaining([
+      expect.objectContaining({ components: expect.arrayContaining([
+        expect.objectContaining({ id: 'root', component: 'Panel', metrics: expect.any(Array) }),
+        expect.objectContaining({ component: 'Metric' }),
+      ]) }),
+      expect.objectContaining({ formInitial: expect.any(Object), components: expect.arrayContaining([
+        expect.objectContaining({ id: 'root', component: 'Panel', controls: expect.any(Array), actions: expect.any(Array) }),
+        expect.objectContaining({ component: 'Button' }),
+      ]) }),
+    ]))
+
+    const original = JSON.stringify(candidate)
+    expect(await call('app_cards_describe', { declaration_json: original })).toMatchObject({ valid: true })
+    const first = await call('app_cards_propose', {
+      declaration_json: original, expected_revision: 0, ask_ref: 'Publish the original v1 example',
+    })
+    expect(requests).toHaveLength(0)
+    await call('app_cards_publish', { proposal_id: first.proposalId })
+    expect(requests).toHaveLength(1)
+
+    const surface = candidate.ui.surfaces[0]!
+    const declaration_json = JSON.stringify({ ...candidate, revision: 2, ui: { ...candidate.ui, surfaces: [{
+      ...surface, components: [
+        { id: 'root', component: 'Panel', title: '服务状态', checkId: 'available', metrics: ['latency'], actions: ['action'] },
+        { id: 'latency', component: 'Metric', label: '延迟 (ms)', value: 8, unit: 'ms' },
+        ...surface.components.filter(c => c.id === 'action' || c.id === 'action-label'),
+      ],
+    }] } })
+    const checked = await call('app_cards_describe', { declaration_json })
+    expect(checked.valid).toBe(true)
+    expect(checked.designHints).toContainEqual(expect.objectContaining({
+      code: 'duplicate-unit', surface: surface.id, component: 'latency', tip: expect.any(String),
+    }))
+    const next = await call('app_cards_propose', { declaration_json, expected_revision: 1, ask_ref: 'Rearrange UI only' })
+    expect(next.designHints).toEqual(checked.designHints)
+    expect(first.executionDigest).toMatch(/^sha256:[a-f0-9]{64}$/u)
+    expect(next.executionDigest).toBe(first.executionDigest)
+    expect((await ctx.appCards.read(candidate.machineId)).revision).toBe(1)
+    await call('app_cards_publish', { proposal_id: next.proposalId })
+    expect(requests).toHaveLength(1)
+    const snapshot = await ctx.appCards.read(candidate.machineId)
+    expect(snapshot).toMatchObject({ revision: 2, runs: [], checks: {} })
+    expect(snapshot.declaration).not.toHaveProperty('designHints')
+    expect(snapshot.declaration?.ui.surfaces[0]?.components[0]).toMatchObject({ id: 'root', component: 'Column' })
+  }, 30000)
+
+  it('rejects card history before saving a draft but permits ordinary copy with a warning', async () => {
+    const { ctx, candidate, call, requests } = await boot()
+    const surface = candidate.ui.surfaces[0]!
+    const withExtra = (...extra: CardComponent[]) => JSON.stringify({
+      ...candidate, ui: { ...candidate.ui, surfaces: [{
+        ...surface, components: [
+          ...surface.components.map(c => c.id === 'root' ? { ...c, children: [...(c.children as string[]), 'extra'] } : c),
+          ...extra,
+        ],
+      }] },
+    })
+    const describe = (declaration_json: string) => call('app_cards_describe', { declaration_json })
+    const propose = (declaration_json: string) => call('app_cards_propose', {
+      declaration_json, expected_revision: 0, ask_ref: 'Add an explanation to the card',
+    })
+    const initial = await ctx.appCards.read(candidate.machineId)
+    const machine = await ctx.machineMgmt.inspect({ machine_id: candidate.machineId })
+    const blocked = withExtra(
+      { id: 'extra', component: 'Disclosure', title: '卡片变更记录', child: 'details' },
+      { id: 'details', component: 'Text', text: '说明' },
+    )
+    const rejected = await describe(blocked)
+    expect(rejected.valid).toBe(false)
+    expect(rejected.designHints).toContainEqual(expect.objectContaining({ severity: 'reject', code: 'card-history' }))
+    await expect(propose(blocked)).rejects.toThrow('card-history')
+    expect(await ctx.appCards.read(candidate.machineId)).toEqual(initial)
+    expect(requests).toHaveLength(0)
+
+    const ordinary = withExtra({ id: 'extra', component: 'Text', text: '设备空闲时会自动降低运行频率以减少整机的待机耗电量' })
+    const checked = await describe(ordinary)
+    expect(checked.valid).toBe(true)
+    expect(checked.designHints).toContainEqual(expect.objectContaining({ severity: 'warning' }))
+    const draft = await propose(ordinary)
+    expect(draft.proposalId).toEqual(expect.any(String))
+    expect(await ctx.appCards.read(candidate.machineId)).toMatchObject({
+      revision: 0, declaration: null, runs: [], checks: {}, drafts: [{ id: draft.proposalId, revision: 1 }],
+    })
+    expect(requests).toHaveLength(0)
+    expect((await ctx.machineMgmt.inspect({ machine_id: candidate.machineId })).revision).toBe(machine.revision)
   }, 30000)
 
   it('reuses unchanged execution approval but rejects stale requests and conflicting retry identities', async () => {
@@ -370,6 +498,64 @@ describe('application cards through real Loader composition', () => {
       }
     `)
   }, 30000)
+
+  it('publishes an auto card in an isolated host, edits one intent and reads back the switched model', async () => {
+    const { ctx, candidate, call, requests } = await boot('auto')
+    const guide = await call('app_cards_describe',{topic:'design'})
+    expect(guide.mode).toBe('auto')
+    let active = 'model-A'
+    const changes:string[] = []
+    const server = createServer((req,res)=>{
+      if (req.method==='POST') {
+        const target = req.url?.slice(1)
+        if (target!=='model-B') { res.writeHead(400).end();return }
+        active=target
+        changes.push(active)
+      }
+      res.end(active)
+    })
+    await new Promise<void>(done=>server.listen(0,'127.0.0.1',done))
+    cleanups.push(()=>new Promise<void>(done=>server.close(()=>done())))
+    const address=server.address()
+    if (!address||typeof address==='string') throw Error('Expected loopback server')
+    const base='http://127.0.0.1:'+address.port+'/'
+    const op = candidate.operations.say as ExecOperation
+    const script = 'fetch(process.argv[1]+(process.argv[2]||""),{method:process.argv[2]?"POST":"GET"}).then(async r=>{if(!r.ok)process.exit(1); process.stdout.write(await r.text())})'
+    const args=[{literal:'-e'},{literal:script},{literal:base}]
+    const intent={type:'service',title:'测试推理',checkId:'available',
+      model:{current:'model',options:'models',action:'switchModel'}}
+    const doc = {...candidate,
+      operations:{
+        say:{...op,program:{kind:'argv',executable:process.execPath,args}},
+        switchOp:{...op,effect:'change',inputSchema:{type:'object',properties:{model:{type:'string',enum:['model-A','model-B']}},required:['model'],additionalProperties:false},
+          program:{kind:'argv',executable:process.execPath,args:[...args,{ref:'/input/model'}]}},
+      },
+      checks:{available:{...candidate.checks.available,evaluate:{language:'jsonata',
+        source:'{"health":"healthy","summary":"运行中","model":value,"models":["model-A","model-B"]}'}}},
+      actions:{switchModel:{...candidate.actions.say,label:'切换模型',operation:'switchOp',input:{ref:'/input'},invalidates:['available']}},
+      ui:{...candidate.ui,surfaces:[{id:'svc',appId:'example',order:0,intent}]},
+    }
+    const publish = async (value:unknown, rev:number)=>{
+      const declaration_json=JSON.stringify(value)
+      expect(await call('app_cards_describe',{declaration_json})).toMatchObject({valid:true})
+      const draft=await call('app_cards_propose',{declaration_json,expected_revision:rev-1,ask_ref:'Switch test model'})
+      expect(changes).toEqual([])
+      await call('app_cards_publish',{proposal_id:draft.proposalId})
+    }
+    await publish(doc,1)
+    await publish({kind:'EditSurface',machineId:candidate.machineId,revision:2,surfaceId:'svc',intent:{...intent,title:'服务'}},2)
+    expect(requests).toHaveLength(1)
+    const read=()=>ctx.appCards.read(candidate.machineId)
+    expect((await read()).declaration?.ui.surfaces[0]?.intent?.title).toBe('服务')
+    await ctx.appCards.refresh(candidate.machineId,2,randomUUID())
+    const observed=async()=> (await read()).checks.available?.value
+    await expect.poll(observed,{timeout:8000}).toMatchObject({model:'model-A'})
+    expect(changes).toEqual([])
+    const switched=await ctx.appCards.invoke(candidate.machineId,2,'switchModel',{model:'model-B'},randomUUID())
+    expect(await settled(ctx,switched)).toMatchObject({state:'succeeded'})
+    await expect.poll(observed,{timeout:8000}).toMatchObject({model:'model-B'})
+    expect(changes).toEqual(['model-B'])
+  },30000)
 
   it('never publishes a declined candidate and refuses unknown operations or stale versions', async () => {
     const { ctx, candidate, call, decline } = await boot()

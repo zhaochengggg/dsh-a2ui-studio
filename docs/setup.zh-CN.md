@@ -10,7 +10,7 @@ DeepSeek Harness 的统一机器与应用管理插件。一个安装包提供机
 
 已验证 Linux（DSH `0.2.1-alpha.1` / `0.2.1-rc.2`）与 Windows Desktop Beta `2.0.18-beta.1`（DSH `0.2.1-rc.2`、Node `24.21.0`）。[Windows 安装与能力边界](windows.md)。Node `22.13` 是 API 最低要求，尚未实测。DSH 仍在快速迭代，不承诺跨版本兼容。
 
-`0.3.4` 的 DSH 兼容范围是 `>=0.2.1-alpha.1 <0.3.0-0`，实测版本见[兼容矩阵](compatibility.md)。更新现有 profile 下的插件即可，不需要迁移计算机、SSH 或应用卡片数据。
+`0.3.5` 的 DSH 兼容范围是 `>=0.2.1-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`，`0.3.4` 仅支持 0.2 系列。实测版本见[兼容矩阵](compatibility.md)。更新现有 profile 下的插件即可，不需要迁移计算机、SSH 或应用卡片数据。
 
 SSH 探测需要 `ssh`、`ssh-keyscan`、`ssh-keygen`。可选 libvirt 观察需要 `virsh`。插件不会修改局域网开放、代理、认证或 GPU 服务。
 
@@ -21,11 +21,19 @@ SSH 探测需要 `ssh`、`ssh-keyscan`、`ssh-keygen`。可选 libvirt 观察需
 下载与 SHA256 校验命令见[中文首页](../README.zh-CN.md#安装)，确认校验通过后继续。
 
 ```sh
-dsh plugin --profile web add ./dsh-control-studio-0.3.4.tgz --allow-build=esbuild
+dsh plugin --profile web add ./dsh-control-studio-0.3.5.tgz --allow-build=esbuild
 dsh --profile web --dump-config
 ```
 
 重启 DSH 并刷新浏览器。无需安装其他机器管理或应用卡片插件。`--allow-build=esbuild` 仅允许扩展构建器所需的 esbuild 安装脚本，不是允许所有依赖执行脚本；安装前应确认包的来源可信。此参数已在 pnpm 11 验证。旧版 pnpm 若不支持该参数，请按其提示在 profile 内批准 esbuild 后重试。
+
+## 卡片生成模式
+
+进入 **设置 → 计算机 → 卡片生成模式**。默认的「自动设计」按优先级安排读数、告警、动态列表与控件；「自由设计」由 Agent 直接编排组件。切换模式不重写已发布的卡片，也不改变执行权限。
+
+编辑自动设计 v2 卡片时，宿主与客户端都需要加载 v0.3.5 插件。升级后重启 DSH，再彻底刷新已打开的网页或重启桌面应用。已有 v1 卡片仍可使用。
+
+## 执行权限
 
 本地命令执行默认未授权。需要时在 profile 的 `cordis.patch.yml` 中添加自己的目录白名单（替换示例路径）：
 

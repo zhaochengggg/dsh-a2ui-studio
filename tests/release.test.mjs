@@ -6,10 +6,10 @@ import semver from 'semver';
 const readManifest=async()=>JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const satisfies=(version, range)=>semver.satisfies(version,range,{includePrerelease:true});
 
-test('the host and its DSH peers admit a continuous 0.2 release range, including desktop prereleases',async()=>{
+test('the host and its DSH peers cover both the supported 0.2 and 0.3 release lines',async()=>{
   const pkg=await readManifest();
-  const accepted=['0.2.1-alpha.1','0.2.1-rc.2','0.2.1-rc.5','0.2.2-alpha.1','0.2.2-rc.5','0.2.3-alpha.2','0.2.3','0.2.9-beta.1'];
-  const rejected=['0.2.0','0.2.1-alpha.0','0.3.0-0','0.3.0-alpha.1','0.3.0','1.0.0'];
+  const accepted=['0.2.1-alpha.1','0.2.1-rc.2','0.2.1-rc.5','0.2.2-alpha.1','0.2.2-rc.5','0.2.3-alpha.2','0.2.3','0.2.9-beta.1','0.3.0-alpha.1','0.3.0-beta.1','0.3.0','0.3.1'];
+  const rejected=['0.2.0','0.2.1-alpha.0','0.3.0-0','0.3.0-alpha.0','0.4.0-0','0.4.0-alpha.1','0.4.0','1.0.0'];
   assert.ok(semver.validRange(pkg.engines.dsh));
   const declarations=[['engines.dsh',pkg.engines.dsh],...Object.entries(pkg.peerDependencies).filter(([key])=>key.startsWith('@deepseek-ai/dsh-'))];
   for(const [name,range] of declarations){
@@ -24,7 +24,7 @@ test('the host and its DSH peers admit a continuous 0.2 release range, including
 test('npm peer resolution also admits the actual prereleases bundled by the tested hosts',async()=>{
   const {peerDependencies: peers}=await readManifest();
   for(const [name,range] of Object.entries(peers).filter(([key])=>key.startsWith('@deepseek-ai/dsh-'))){
-    for(const version of ['0.2.1-rc.2','0.2.2-rc.5','0.2.3-alpha.2']){
+    for(const version of ['0.2.1-rc.2','0.2.2-rc.5','0.2.3-alpha.2','0.3.0-alpha.1']){
       assert.ok(semver.satisfies(version,range),`${name} is excluded by npm at ${version}`);
     }
   }

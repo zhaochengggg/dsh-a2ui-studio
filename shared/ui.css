@@ -1,19 +1,281 @@
-/* Shared primitives. Attribute scope also works inside CSS-module application cards. */
-:where(.mm-panel,[data-machine-detail-card]) {
- --mg-line:color-mix(in srgb,currentColor 12%,transparent);
- --mg-hover:color-mix(in srgb,currentColor 4%,transparent);
- --mg-muted:var(--dsw-alias-label-secondary,#858991);
- --mg-focus:#568eab;--mg-success:#48a780;--mg-danger:#dc6060;
- --mg-radius:7px;--mg-control:32px;--mg-body:13px;--mg-caption:12px;
+/* DSH bridge. Only these roots receive tokens; never paint a host or third-party
+   button merely because it was mounted inside one of our slots. */
+:where(
+  .mm-panel,
+  .mm-chips,
+  [data-mgmt-design-mode],
+  [data-machine-detail-card],
+  [data-app-card-approval-fallback],
+  [data-mgmt-button]
+) {
+  --mg-bg: var(--dsw-alias-bg-base, Canvas);
+  --mg-fg: var(--dsw-alias-label-primary, CanvasText);
+  --mg-muted: var(--dsw-alias-label-secondary, color-mix(in srgb, var(--mg-fg) 72%, var(--mg-bg)));
+  --mg-line: var(--dsw-alias-border-l2, color-mix(in srgb, var(--mg-fg) 12%, transparent));
+  --mg-inset: color-mix(in srgb, var(--mg-fg) 4%, transparent);
+  --mg-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--mg-fg) 8%, transparent));
+  --mg-active: var(--dsw-alias-interactive-bg-active, color-mix(in srgb, var(--mg-fg) 14%, transparent));
+  --mg-focus: var(--dsw-alias-state-business-primary, Highlight);
+  --mg-success: color-mix(in srgb, var(--dsw-alias-state-success-secondary, #289a6b) 60%, var(--mg-fg));
+  --mg-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #cf5050) 76%, var(--mg-fg));
+  --mg-radius: 7px;
+  --mg-control: 32px;
+  --mg-body: 13px;
+  --mg-caption: 12px;
+  --mg-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
-:is(.mm-panel,[data-machine-detail-card]) button[data-mgmt-icon-button] {
- display:inline-flex;align-items:center;justify-content:center;flex:none;
- width:var(--mg-control);height:var(--mg-control);min-height:var(--mg-control);
- padding:7px;gap:0;border:0;border-radius:var(--mg-radius);background:transparent;color:inherit;cursor:pointer;
+
+[data-mgmt-design-mode] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--mg-fg);
 }
-:is(.mm-panel,[data-machine-detail-card]) button[data-mgmt-icon-button]:hover:not(:disabled){background:var(--mg-hover)}
-:is(.mm-panel,[data-machine-detail-card]) button[data-mgmt-icon-button]:disabled{opacity:.45;cursor:default}
-:is(.mm-panel,[data-machine-detail-card]) button[data-mgmt-icon-button]:focus-visible{outline:2px solid var(--mg-focus);outline-offset:3px}
-:is(.mm-panel,[data-machine-detail-card]) button[data-mgmt-icon-button][aria-busy=true] svg{animation:mg-spin 1s linear infinite}
-@keyframes mg-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){:is(.mm-panel,[data-machine-detail-card]) button[data-mgmt-icon-button][aria-busy=true] svg{animation:none}}
+[data-mgmt-design-mode] > :first-child {
+  display: grid;
+  gap: 4px;
+}
+[data-mgmt-design-mode] span {
+  color: var(--mg-muted);
+  font-size: var(--mg-body);
+}
+[data-mgmt-design-mode] [role='alert'] {
+  color: var(--mg-danger);
+}
+[data-mgmt-design-mode] [role='group'] {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  background-color: var(--mg-inset);
+  border-radius: calc(var(--mg-radius) + 3px);
+}
+
+[data-mgmt-computer-settings] h2 {
+  margin: 0 0 24px;
+  font: inherit;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 500;
+}
+[data-mgmt-design-mode='section'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+[data-mgmt-design-mode='section'] strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+[data-mgmt-design-mode='section'] > :first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+[data-mgmt-design-mode='section'] [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+  padding: 0;
+  background: none;
+}
+[data-mgmt-design-mode='section'] button[data-mgmt-button] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 14px 16px;
+  text-align: start;
+  border-radius: 14px;
+  color: var(--mg-fg);
+  font-weight: 500;
+}
+[data-mgmt-design-mode='section'] button[aria-pressed='false'] {
+  --btn-bg: var(--mg-inset);
+}
+[data-mgmt-design-mode='section'] button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--mg-muted);
+}
+[data-mgmt-design-mode='section'] button span {
+  grid-column: 1;
+  line-height: 18px;
+  font-weight: 400;
+}
+[data-mgmt-design-mode='section'] button svg {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+/* Variants describe a palette. States consume it once, in precedence order.
+   Keep geometry independent of the state rules below. */
+button[data-mgmt-button] {
+  --btn-bg: transparent;
+  --btn-hover: var(--mg-hover);
+  --btn-down: var(--mg-active);
+  --btn-ink: var(--mg-fg);
+  --btn-line: var(--mg-line);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--mg-control);
+  max-width: 100%;
+  padding: 5px 10px;
+  gap: 7px;
+  font: inherit;
+  line-height: 20px;
+  color: var(--btn-ink);
+  background-color: var(--btn-bg);
+  border: 1px solid var(--btn-line);
+  border-radius: var(--mg-radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+[data-mgmt-button]:is([data-variant='borderless'], [role='tab'], [data-variant='quiet']) {
+  --btn-line: transparent;
+  border: 0;
+}
+[data-mgmt-button]:is([data-variant='quiet'], [role='tab']) {
+  --btn-ink: var(--mg-muted);
+}
+[data-mgmt-button]:is([aria-pressed='true'], [aria-selected='true']) {
+  --btn-ink: var(--mg-fg);
+  --btn-bg: var(--mg-active);
+  --btn-hover: var(--mg-active);
+}
+[data-mgmt-button][data-variant='primary'] {
+  --btn-line: transparent;
+  --mg-muted: var(--btn-ink);
+  --btn-bg: var(--dsw-alias-button-primary-fill, var(--mg-fg));
+  --btn-ink: var(--dsw-alias-label-primary-foreground, var(--mg-bg));
+  --btn-hover: var(--dsw-alias-button-primary-hover, color-mix(in srgb, var(--btn-bg) 90%, var(--btn-ink)));
+  --btn-down: color-mix(in srgb, var(--btn-hover) 90%, var(--btn-ink));
+  font-weight: 600;
+}
+[data-mgmt-button][data-variant='danger'] {
+  --btn-ink: var(--mg-danger);
+  --btn-hover: var(
+    --dsw-alias-interactive-bg-hover-danger,
+    color-mix(in srgb, var(--mg-danger) 10%, transparent)
+  );
+  --btn-down: color-mix(in srgb, var(--mg-danger) 18%, transparent);
+}
+[data-mgmt-button][data-mgmt-icon-button] {
+  flex: none;
+  width: var(--mg-control);
+  height: var(--mg-control);
+  padding: 0;
+}
+[data-mgmt-button]:disabled,
+:is(input, select, textarea)[data-mgmt-field]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (hover: hover) {
+  [data-mgmt-button]:enabled:hover {
+    background-color: var(--btn-hover);
+  }
+  [data-mgmt-field]:enabled:hover {
+    border-color: var(--mg-muted);
+  }
+}
+[data-mgmt-button]:enabled:active {
+  background-color: var(--btn-down);
+}
+:is(
+  [data-mgmt-button],
+  [data-mgmt-field],
+  .mm-panel summary,
+  [data-machine-detail-card] summary,
+  [data-machine-detail-card] a
+):focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--mg-focus);
+  outline-offset: var(--mg-focus-offset, 2px);
+}
+[data-mgmt-icon-button][aria-busy='true'] svg {
+  animation: mg-spin 1s linear infinite;
+}
+@keyframes mg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-mgmt-icon-button][aria-busy='true'] svg {
+    animation: none;
+  }
+}
+
+/* A checkbox, a track and an editor are three different shapes. Width, border
+   and padding from the editor must never leak into the other two. */
+[data-mgmt-field] {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: var(--mg-fg);
+  accent-color: var(--mg-fg);
+}
+[data-mgmt-field]:where(:not([type='checkbox'], [type='radio'], [type='range'])) {
+  width: 100%;
+  min-height: var(--mg-control);
+  padding: 6px 10px;
+  border: 1px solid var(--mg-line);
+  border-radius: var(--mg-radius);
+  background: transparent;
+}
+textarea[data-mgmt-field] {
+  resize: vertical;
+  line-height: 1.6;
+}
+select[data-mgmt-field] option {
+  background: var(--mg-bg);
+  color: var(--mg-fg);
+}
+[data-mgmt-field]:is([type='checkbox'], [type='radio']) {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+[data-mgmt-field][type='range'] {
+  appearance: none;
+  height: 20px;
+  flex: 1;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+[data-mgmt-field][type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mg-line);
+}
+[data-mgmt-field][type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mg-fg);
+}
+[data-mgmt-field][type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mg-line);
+}
+[data-mgmt-field][type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mg-fg);
+}

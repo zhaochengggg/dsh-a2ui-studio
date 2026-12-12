@@ -3,7 +3,7 @@ name: machine-management
 description: 登记、查找和维护机器及其 SSH 连接，在机器面板中查看连接状态、说明与应用。适用于机器纳管和定位连接；应用 UI 编写使用 app-cards-authoring。
 ---
 
-用 machine_list 查目录，machine_inspect 读取详细资料。更新前重新读取 revision，再调用 machine_manage；归档只隐藏记录，不删除机器或卸载服务。重要说明存 notes，长期有意义的变化写 message，不记录例行探测日志。
+用 machine_list 查目录，machine_inspect 读取详细资料。更新前重新读取 revision，再调用 machine_manage；归档只隐藏记录，不删除机器或卸载服务。现状存 notes；影响后续运维的迁移、故障结论或配置变化才写一条简短 message。例行探测和卡片增改不写历史。只改卡片时不调用 machine_manage。
 
 机器由稳定 ID 标识，IP 变化更新连接，不新建重复机器。允许多条连接，defaultConnection 指定默认项；界面展示实际地址，不要求给每条路径命名。连接指纹须来自可信渠道，不能为绕过冲突而接受现场扫描的新密钥。路径引用私钥，不存密钥内容。
 

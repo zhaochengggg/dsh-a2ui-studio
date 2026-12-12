@@ -3,7 +3,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { CardProposal, CardSnapshot, JsonValue, MachineId, ProposalId, RunRecord } from './types.ts'
+import {designGuide, automaticGuide} from './design-guide.ts'
+import {expandEdit} from './edit-surface.ts'
+import type {DesignHint} from './design-hints.ts'
+import type { CardDeclaration, CardProposal, CardSnapshot, JsonValue, MachineId, ProposalId, RunRecord } from './types.ts'
 import { AppCardError } from './errors.ts'
 import { describeDeclaration,parseDeclaration } from './declaration.ts'
 import { createAppCatalog,validateUi,catalogApis } from './ui-catalog.ts'
@@ -14,13 +17,19 @@ import {uiFunctions} from './ui-functions.ts'
 
 /** Private closures keep publication authority out of Remote and arbitrary model JSON. */
 export interface AppToolOperations {
+  readonly designMode: 'auto'|'free'
   read(machineId: MachineId): Promise<CardSnapshot>
-  propose(value: unknown, revision: number, askRef: string): Promise<CardProposal>
+  assess(declaration: CardDeclaration): Promise<DesignHint[]>
+  propose(value: unknown, revision: number, askRef: string): Promise<{proposal: CardProposal; hints: DesignHint[]}>
   review(id: ProposalId, agent: Agent, signal: AbortSignal): Promise<{ revision: number }>
   invoke(machineId: MachineId, revision: number, actionId: string, input: JsonValue, requestId: string): Promise<RunRecord>
   refresh(machineId: MachineId, revision: number, requestId: string): Promise<RunRecord[]>
   readRun(runId: string): RunRecord
   remove(machineId: MachineId, revision: number, agent: Agent, signal: AbortSignal): Promise<void>
+}
+
+function designFeedback(hints: DesignHint[]) {
+  return hints.length ? {designHints:hints} : {}
 }
 
 const output = {
@@ -37,27 +46,41 @@ const request = { type: 'string' as const, required: true as const, description:
  * @param reviewTimeoutMs - human review deadline.
  */
 export function registerAppTools(ctx: Context, operations: AppToolOperations, reviewTimeoutMs: number): void {
+  const candidate = (raw:string) => expandEdit(JSON.parse(raw), id=>operations.read(id))
   ctx.tools.register(defineTool({
     name: 'app_cards_describe',
-    description: 'Read the supported application declaration fields and component catalog before preparing cards. Primitives are exec, transform, agent and flow. Only a human-reviewed published definition can execute.',
+    description: 'Always use topic=design for the current mode before editing or creating a card. Validate EditSurface or a full declaration via declaration_json; cut unnecessary text. designHints: fix reject before proposing; warning is advisory. Primitives are exec, transform, agent and flow. Only a human-reviewed published definition can execute.',
     parameters: {
-      topic:{type:'string',enum:['overview','schema','components','extensions','functions'],description:'Default overview is compact. Components includes component and function schemas. Functions lists pure reactive helpers; extensions describes independent component development.'},
-      declaration_json:{type:'string',description:'Optional complete draft to validate without saving, publishing or executing anything.'},
+      topic:{type:'string',enum:['overview','design','schema','components','extensions','functions'],description:'Design gives current mode and examples; overview is compact. Components includes component and function schemas. Functions lists pure reactive helpers; extensions describes independent component development.'},
+      declaration_json:{type:'string',description:'Optional EditSurface or complete draft to validate without saving, publishing or executing anything.'},
     },
     output,
-    execute(args) {
+    async execute(args) {
+      if(args.declaration_json !== undefined){
+        try {
+          const d = parseDeclaration(await candidate(args.declaration_json))
+          validateUi(d)
+          const hints = await operations.assess(d)
+          if (hints.some(h => h.severity === 'reject')) {
+            return JSON.stringify({valid:false,error:'DESIGN_REJECTED',designHints:hints})
+          }
+          return JSON.stringify({valid:true,apps:Object.keys(d.apps),surfaces:d.ui.surfaces.length,
+            actions:Object.keys(d.actions),checks:Object.keys(d.checks),...designFeedback(hints)})
+        } catch(error) {
+          return JSON.stringify({valid:false,error:error instanceof Error?error.message:String(error)})
+        }
+      }
+      const mode=operations.designMode
+      if(args.topic==='design') return JSON.stringify(mode==='auto'?automaticGuide():{mode,...designGuide()})
       if(args.topic==='functions')return Promise.resolve(JSON.stringify({functions:uiFunctions.map(f=>({name:f.name,returnType:f.returnType,description:f.description})),schemaTopic:'components',guide:'app-cards-authoring/references/interactions.md',rules:['Use {call:name,args:{...}} with nested paths/calls.','Input writeback requires a direct /form or /local path; computed values are read-only.','Button actions resolve structured input at click time; visible invalid fields block submission by default.','Hidden fields retain drafts. Hiding is not submission filtering: explicitly choose the effective action values.']}))
       if(args.topic==='extensions')return Promise.resolve(JSON.stringify({skill:'app-cards-extensions',packages:[...installedExtensions,...dynamicPackages()].map(p=>({id:p.id,version:p.version,description:p.description,components:p.components.map(c=>c.name),delivery:installedExtensions.includes(p)?'bundled':'dynamic'})),workflow:'Independent trusted packages: extension.json + client.tsx; node lib/extensionctl.js build SOURCE OUT; install OUT --trust-code. Refresh browser; no plugin rebuild or DSH restart. Use list / activate KEY for versions and rollback. Published declarations are checked before activation. Existing operation approvals still apply.',visuals:{colorScale:['thermal','reverse-thermal'],range:['colorMin','colorMax'],value:'colorValue defaults to value',progress:'min/max/marker accept numeric data bindings',card:'warning + warningText, independent of numeric color',freshness:'Absolute /checks bindings expire locally; relative list bindings require an explicit fresh binding'}}))
-      if(args.declaration_json){
-        try {const d=parseDeclaration(JSON.parse(args.declaration_json));validateUi(d);return Promise.resolve(JSON.stringify({valid:true,apps:Object.keys(d.apps),surfaces:d.ui.surfaces.length,actions:Object.keys(d.actions),checks:Object.keys(d.checks)}))}
-        catch(error){return Promise.resolve(JSON.stringify({valid:false,error:error instanceof Error?error.message:String(error)}))}
-      }
-      if(!args.topic||args.topic==='overview')return Promise.resolve(JSON.stringify({skill:'app-cards-authoring',workflow:['Read the skill and inspect the real application','Read existing cards; preserve unrelated apps and useful UX','Design custom UI, bind observations and explicit actions','Validate with this tool declaration_json; propose creates an inert preview','Publish approved execution definitions; test refresh and authorized controls'],components:catalogApis().map(a=>a.name),topics:['schema','components','extensions'],extensionSkill:'app-cards-extensions',monitoring:'Optional monitoring.intervalMs >= 5000; visible panels only, no agent-backed periodic checks',preview:'Pending proposals appear in the machine application cards version selector. Preview controls never execute.'}))
+      if(!args.topic||args.topic==='overview')return Promise.resolve(JSON.stringify({mode,skill:'app-cards-authoring',workflow:['Read the skill and inspect the real application','Read existing cards; preserve unrelated apps and useful UX','Design custom UI, bind observations and explicit actions','Validate with this tool declaration_json; propose creates an inert preview','Publish approved execution definitions; test refresh and authorized controls'],components:mode==='auto'?[]:catalogApis().map(a=>a.name),design:'Use topic=design first. auto: supply intent only. free: Panel or catalog. Check designHints before proposing.',topics:['design','schema','components','extensions','functions'],extensionSkill:'app-cards-extensions',monitoring:'Optional monitoring.intervalMs >= 5000; visible panels only, no agent-backed periodic checks',preview:'Pending proposals appear in the machine application cards version selector. Preview controls never execute.'}))
       const processor = new MessageProcessor([createAppCatalog()], undefined, { version: 'v0.9.1' })
       try {
         return Promise.resolve(JSON.stringify({
           ...(args.topic==='schema'?{declaration:describeDeclaration()}:{catalog:processor.getClientCapabilities({ includeInlineCatalogs: true })}),
           rules: [
+            mode==='auto'?'Auto: use only intent on new or updated surfaces. Call topic=design.':'Free: Panel is a pre-validation authoring macro.',
             'Use ui.previewScenarios for inert normal/error/stale/receipt examples in the real machine panel; never substitute hand-drawn HTML for actual component rendering.',
             'Status defaults to compact (details on demand); RunReceipt hides idle by default and can aggregate actionIds. Gauge variant:compact preserves the bar and marker. See app-cards-authoring/references/ui-design.md for layout behavior.',
             'MachineId must already be declared; revision is current revision + 1.',
@@ -84,14 +107,14 @@ export function registerAppTools(ctx: Context, operations: AppToolOperations, re
     name: 'app_cards_propose',
     description: 'Prepare a versioned application declaration for an explicit user request. A proposal is inert: it neither executes commands nor grants authorization. Use app_cards_publish for any required human approval.',
     parameters: {
-      declaration_json: { type: 'string', required: true, description: 'Complete dsh.app-cards/v1 JSON document with revision expected_revision + 1.' },
+      declaration_json: { type: 'string', required: true, description: 'EditSurface for one card, or a complete dsh.app-cards/v1 document. Call topic=design first. revision = expected_revision + 1.' },
       expected_revision: revision,
       ask_ref: { type: 'string', required: true, description: 'The user request that requires this application declaration change.' },
     },
     output,
     async execute(args) {
-      const proposal = await operations.propose(JSON.parse(args.declaration_json), args.expected_revision, args.ask_ref)
-      return JSON.stringify({ proposalId: proposal.id, revision: proposal.declaration.revision, executionDigest: proposal.executionDigest })
+      const {proposal,hints} = await operations.propose(await candidate(args.declaration_json), args.expected_revision, args.ask_ref)
+      return JSON.stringify({ proposalId: proposal.id, revision: proposal.declaration.revision, executionDigest: proposal.executionDigest, ...designFeedback(hints) })
     },
     presentCall: () => ({ card: 'generic', kind: 'edit', title: 'Prepare application declaration' }),
   }))

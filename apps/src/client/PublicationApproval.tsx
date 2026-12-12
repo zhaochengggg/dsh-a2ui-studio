@@ -1,3 +1,4 @@
+import {Button} from '../../../shared/ui.tsx'
 import { useRef, useState, type ReactNode } from 'react'
 import { publishApproval, publishRejection, type selectPublicationApproval } from '../review-question.ts'
 
@@ -46,8 +47,8 @@ function ApprovalFallback({ title, description, canAnswer, onAllow, onReject }: 
     <p>{description}</p>
     {failed && <span role="status">未能提交，请重试。</span>}
     <div data-app-card-approval-actions="">
-      <button type="button" disabled={waiting} onClick={() => { void send(onReject) }}>{publishRejection}</button>
-      <button type="button" disabled={waiting} onClick={() => { void send(onAllow) }}>{publishApproval}</button>
+      <Button type="button" disabled={waiting} onClick={() => { void send(onReject) }}>{publishRejection}</Button>
+      <Button type="button" data-variant="primary" disabled={waiting} onClick={() => { void send(onAllow) }}>{publishApproval}</Button>
     </div>
   </section>
 }

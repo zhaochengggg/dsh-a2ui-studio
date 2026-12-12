@@ -26,6 +26,7 @@ describe('packaged skill frontmatter', () => {
     expect(skill.description.length).toBeLessThan(200)
     const links = [...skill.content.matchAll(/\]\((references\/[^)]+)\)/gu)].map(match => match[1]!)
     expect(links).toEqual([
+      'references/automatic.md',
       'references/interactions.md',
       'references/visuals.md',
       'references/ui-design.md',

@@ -14,7 +14,9 @@ const [bin,archive]=process.argv.slice(2).map(path=>resolve(path));
 if(!bin||!archive) throw new Error('Usage: node tests/dsh-runtime-smoke.mjs <dsh/lib/bin.js> <local.tgz>');
 const root=await mkdtemp(join(tmpdir(),'dsh-control-studio-smoke-'));
 const home=join(root,'home');
-const env={...process.env,DSH_HOME:home,CI:'true'};
+// Keep the disposable browser fixture out of first-run sign-in without
+// inheriting a developer's real credential. No model requests are made.
+const env={...process.env,DSH_HOME:home,CI:'true',DEEPSEEK_API_KEY:'sk-test-placeholder'};
 const safe=s=>String(s).replace(/([?&]token=)[^\s"'&]+/giu,'$1[redacted]');
 const cwd=root;
 const run=(args,timeout=180000)=>{
@@ -26,7 +28,7 @@ let server, logs='';
 try {
   const runtime=JSON.parse(await readFile(join(dirname(bin),'..','package.json'),'utf8')).version;
   console.log(`Testing DSH ${runtime} (${process.platform}, Node ${process.version})`);
-  run(['plugin','--profile','web','add','-w',archive,'--allow-build=esbuild','--registry=https://registry.npmjs.org']);
+  run(['plugin','--profile','web','add','-w',archive,'--allow-build=esbuild',`--registry=${process.env.DSH_SMOKE_REGISTRY??'https://registry.npmjs.org'}`]);
   assert.match(run(['--profile','web','--dump-config'],45000),/machine-apps/);
 
   const allocator=createServer();
@@ -54,6 +56,11 @@ try {
     await delay(175);
   }
   assert.match(html??'',/dsh-control-studio/,'Web UI did not advertise the installed Client plugin');
+  const catalog='/app-card-extensions/catalog.json';
+  if(cookie)assert.ok([401,403].includes((await fetchLocal(catalog)).status),'Anonymous catalog access must be denied');
+  const catalogResponse=await fetchLocal(catalog,{headers:cookie?{cookie}:{}});
+  assert.equal(catalogResponse.status,200,'Application extensions must load');
+  assert.match((await catalogResponse.json()).generation,/^[a-f0-9]{64}$/);
   const call=async(method,args)=>{
     const r=await fetchLocal(`/api/${method}`,{method:'POST',headers:{'content-type':'application/json',origin:base,...cookie?{cookie}:{}},
       body:JSON.stringify({type:'client-request',rpcId:randomUUID(),method,payload:{args}})});
@@ -69,25 +76,25 @@ try {
   const cards=await call('appCards/read',{machineId:'compat-test'});
   assert.equal(cards.declaration,null);
   console.log('PASS: normal installation, enabled bundle, loaded web client, machine registration and application-card API');
-  // Optional local UI verification against the installed bundle, not a mock renderer.
+  // Required on representative Linux CI hosts; optional for local CLI-only runs.
   if(process.env.DSH_SMOKE_PLAYWRIGHT){
+    await call('machineMgmt/manage',{args:{action:'create',machine_id:'compat-long',machine:{name:'Long computer name '.repeat(5).trim(),connections:[]}}});
+    const {verifyHostUi}=await import('./host-ui.mjs');
     const {chromium}=createRequire(import.meta.url)(process.env.DSH_SMOKE_PLAYWRIGHT);
     const browser=await chromium.launch({headless:true,executablePath:process.env.DSH_SMOKE_BROWSER});
     try {
-      const context=await browser.newContext();
-      if(cookie)await context.addCookies(cookie.split('; ').map(entry=>{
-        const i=entry.indexOf('=');return {name:entry.slice(0,i),value:entry.slice(i+1),url:base};
-      }));
-      const page=await context.newPage();
-      await page.goto(base,{waitUntil:'domcontentloaded',timeout:15000});
-      const nav=page.getByRole('button',{name:'计算机档案',exact:true});
-      await nav.waitFor({timeout:12000});
-      const notice=page.getByRole('dialog',{name:/预览版说明|Preview notice/i});
-      if(await notice.isVisible())await notice.getByRole('button',{name:/^继续$|^Continue$/i}).click();
-      await nav.click({timeout:10000});
-      const panel=page.getByRole('dialog',{name:'计算机档案',exact:true});
-      await panel.getByText('Compatibility fixture',{exact:true}).first().waitFor({timeout:10000});
-      console.log('PASS: browser opens the installed computer panel and shows the fixture');
+      for(const colorScheme of ['light','dark']){
+        const context=await browser.newContext({colorScheme,reducedMotion:'reduce',viewport:{width:1280,height:840}});
+        if(cookie)await context.addCookies(cookie.split('; ').map(entry=>{
+          const i=entry.indexOf('=');return {name:entry.slice(0,i),value:entry.slice(i+1),url:base};
+        }));
+        const page=await context.newPage();
+        page.setDefaultTimeout(12000);
+        await page.goto(base,{waitUntil:'domcontentloaded',timeout:15000});
+        await verifyHostUi(page);
+        console.log(`PASS: composer mentions, native sidebar parity and computer panel (${colorScheme} preference)`);
+        await context.close();
+      }
     } finally {await browser.close();}
   }
 } catch(error) {

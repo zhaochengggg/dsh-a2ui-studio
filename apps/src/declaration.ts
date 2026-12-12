@@ -10,6 +10,9 @@ import { assertObjectJsonSchema, assertSupportedJsonSchema } from '@deepseek-ai/
 import type { JsonSchemaNode, ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import { AppCardError } from './errors.ts'
 import { expandPresets } from './presets.ts'
+import { expandPanels } from './panel.ts'
+import { compileIntent, intentSchema } from './auto-design.ts'
+import { canonicalJson } from './digest.ts'
 import {previewScenariosSchema} from './preview.ts'
 import type { Binding, CardDeclaration, JsonValue, MachineId, OperationResult } from './types.ts'
 
@@ -93,8 +96,9 @@ const declarationSchema = z.object({
     a2uiVersion: z.literal('0.9.1'), catalogId: z.literal('urn:dsh:app-cards:catalog:1'),
     surfaces: z.array(z.object({
       id: identifier, appId: identifier, order: z.number().finite(),
-      formInitial: z.record(recordKey, json),
-      components: z.array(z.object({ id: identifier, component: text }).catchall(json)),
+      intent: intentSchema.optional(),
+      formInitial: z.record(recordKey, json).optional(),
+      components: z.array(z.object({ id: identifier, component: text }).catchall(json)).optional(),
     }).strict()),
   }).strict(),
 }).strict()
@@ -166,7 +170,23 @@ function validateBinding(value: Binding, declaration: CardDeclaration, steps?: R
  */
 export function parseDeclaration(value: unknown): CardDeclaration {
   if (!isJsonValue(value)) fail('Declaration must be lossless JSON')
-  const declaration = declarationSchema.parse(expandPresets(value))
+  const doc = declarationSchema.parse(expandPresets(value))
+  const surfaces = doc.ui.surfaces.map(surface => {
+    const {id,appId,order,intent,formInitial,components} = surface
+    if (!intent) {
+      if (!formInitial || !components) fail('Free-form surfaces require formInitial and components')
+      return {id,appId,order,formInitial,components}
+    }
+    const compiled = compileIntent({id,appId,order,intent}, doc)
+    // Stored documents contain both the source and its exact v1 output. A caller
+    // editing a recipe should send only the source, never override the output.
+    if ((components && canonicalJson(components)!==canonicalJson(compiled.components))
+      || (formInitial && canonicalJson(formInitial)!==canonicalJson(compiled.formInitial))) {
+      fail('Generated UI mismatch for '+id+': edit intent only; omit components and formInitial')
+    }
+    return compiled
+  })
+  const declaration = expandPanels({...doc,ui:{...doc.ui,surfaces}})
   const edges = new Map<string, readonly string[]>()
   for (const [id, item] of Object.entries(declaration.operations)) {
     const children = item.kind === 'flow' ? item.steps.map(step => step.operation)

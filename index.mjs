@@ -6,14 +6,21 @@ import {AppCardsService} from './apps/lib/index.js';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 export const inject=['tools','skills'];
+const designMode = Schema.union([
+  Schema.const('auto').description('自动设计'),
+  Schema.const('free').description('自由设计'),
+]).default('auto').description('卡片生成模式');
 export const Config=Schema.object({
+  // DSH projects only volatile fields into the live plugin settings form.
+  // Older hosts can still load a fixed selection from the profile.
+  designMode:designMode.volatile?.() ?? designMode,
   dataRoot:Schema.string(), machineRoot:Schema.string(), sshDir:Schema.string(),
   appCards:Schema.any(),
 });
 export function resolvePaths(config={}) {
   const home=resolve(config.dataRoot||process.env.DSH_HOME||join(homedir(),'.dsh'));
   return {machine:{root:config.machineRoot||join(home,'machines'),sshDir:config.sshDir||join(home,'machine-mgmt','ssh')},
-    apps:{...config.appCards,dataPath:config.appCards?.dataPath||join(home,'app-cards')}};
+    apps:{...config.appCards,designMode:config.designMode??'auto',dataPath:config.appCards?.dataPath||join(home,'app-cards')}};
 }
 export async function apply(ctx,config={}) {
   const paths=resolvePaths(config);

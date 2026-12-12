@@ -18,6 +18,10 @@ jobs:
             dsh: 0.2.1-alpha.1
           - os: ubuntu-latest
             dsh: 0.2.2-rc.5
+            browser: true
+          - os: ubuntu-latest
+            dsh: 0.3.0-alpha.1
+            browser: true
           - os: windows-latest
             dsh: 0.2.3-alpha.2
     steps:
@@ -27,7 +31,7 @@ jobs:
           node-version: 24.22.3
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build -- --preview
       - run: npm test
       - run: npm run test:apps
       - name: Install the official DSH runtime with its supported package manager
@@ -42,6 +46,20 @@ jobs:
           Copy-Item -LiteralPath 'tests/fixtures/dsh-runtime/pnpm-workspace.yaml' -Destination $runtime
           pnpm --dir $runtime add "@deepseek-ai/dsh@$env:TEST_DSH"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Chromium for real-host sidebar and panel checks
+        if: matrix.browser
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dsh-browser" --ignore-scripts --no-save playwright@1.65.2
+          pw="$RUNNER_TEMP/dsh-browser/node_modules/playwright"
+          node "$pw/cli.js" install --with-deps chromium
+          echo "DSH_SMOKE_PLAYWRIGHT=$pw" >> "$GITHUB_ENV"
+      - name: Check rendered cards, forms and responsive layouts
+        if: matrix.browser
+        run: |
+          node tests/presentation-ui.mjs
+          node tests/auto-ui.mjs
+          node tests/auto-gallery.mjs
       - name: Install and boot the release tarball without compatibility exemptions
         shell: pwsh
         run: |

@@ -4,6 +4,8 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {AppCardRenderer,ResolvedSurface} from '../src/client/renderer.tsx'
 import {interactionFixture,call,path} from './interaction-fixture.ts'
 import {validateUi} from '../src/ui-catalog.ts'
+import {expandPanels} from '../src/panel.ts'
+import {settingsExample} from '../src/design-guide.ts'
 const rs:AppCardRenderer[]=[]
 afterEach(()=>{cleanup();rs.splice(0).forEach(r=>r.dispose())})
 function setup(doc=interactionFixture()){const action=vi.fn(),r=new AppCardRenderer(doc,'main',action);rs.push(r);render(<ResolvedSurface renderer={r}/>);return {r,action}}
@@ -52,4 +54,25 @@ it('reactively applies explicit checks and dynamic disabled and preserves draft 
 it.each([call('eval',{code:'1'}),call('not',{}),call('choose',{condition:true,then:1}),call('not',{value:path('/form/__proto__/x')}),call('numeric',{value:1,typo:2})])('rejects unsupported/malformed expressions %j',expression=>{
  const d=interactionFixture();(d.ui.surfaces[0]!.components[0] as any).visible=expression
  expect(()=>validateUi(d)).toThrow()
+})
+
+it('submits the live slider value exactly once from the authoring guide, without changing the stored draft', async () => {
+  const d = interactionFixture()
+  const surface = d.ui.surfaces[0]!
+  const doc = expandPanels({
+    ...d,
+    checks: {runtime: {appId:'gpu',label:'速率',operation:'probe',input:{literal:{}},
+      evaluate:{language:'jsonata',source:'{}'},freshForMs:10000}},
+    ui: {...d.ui,surfaces:[{...surface,formInitial:{limit:30},components:settingsExample}]},
+  })
+  const {action} = setup(doc)
+  const slider = screen.getByRole('slider')
+  expect((slider as HTMLInputElement).value).toBe('30')
+  fireEvent.change(slider,{target:{value:'48'}})
+  expect(action).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button',{name:'应用限速'}))
+  await act(async()=>{await Promise.resolve()})
+  expect(action).toHaveBeenCalledTimes(1)
+  expect(action.mock.lastCall?.[0].context).toMatchObject({actionId:'apply',input:{limit:48}})
+  expect(doc.ui.surfaces[0]?.formInitial).toEqual({limit:30})
 })

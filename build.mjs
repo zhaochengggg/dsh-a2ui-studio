@@ -28,5 +28,4 @@ if(process.argv.includes('--preview')){
  await mkdir('preview',{recursive:true});
  await build({...common,entryPoints:['apps/tests/presentation-preview.tsx'],outfile:'preview/presentation.js',format:'iife',platform:'browser',plugins:[styles],loader:{'.css':'text'},jsx:'automatic',external:[]});
  await copyFile('apps/tests/presentation.html','preview/presentation.html');
- await writeFile('preview/machine.css',await readFile('machines/style.css','utf8')+'\n'+await readFile('shared/ui.css','utf8'));
 }

@@ -11,7 +11,7 @@ Use the desktop distribution's own `dsh` command, not a separate global DSH.
 Download the release archive and SHA256SUMS from GitHub. In PowerShell:
 
 ```powershell
-$version = '0.3.4'
+$version = '0.3.5'
 $archive = "dsh-control-studio-$version.tgz"
 $release = "https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v$version"
 Invoke-WebRequest "$release/$archive" -OutFile $archive
@@ -24,6 +24,8 @@ dsh plugin --profile desktop add "./$archive" --allow-build=esbuild
 If `dsh` is not on PATH, use your desktop distribution's documented CLI entry.
 Preserve its `DSH_HOME`; Beta and other distributions can use different homes.
 Back up the existing profile and plugin data before upgrading.
+
+For Automatic v2, the host and client must both load the v0.3.5 plugin before you edit cards. Fully quit and restart Desktop after upgrading. Choose Automatic or Free in **Settings → 计算机 → 卡片生成模式**. Existing v1 cards remain supported.
 
 ## Supported and intentionally bounded
 

@@ -1,0 +1,67 @@
+<!-- Included only in the local fixture viewer, never the plugin bundle. -->
+<style>
+  body{background:#202124;color:#ebebed;color-scheme:dark;--edge:#393a3e;--quiet:#bdbfc5}
+  body[data-view=light]{background:#f2f3f5;color:#242428;color-scheme:light;--edge:#d6d8dd;--quiet:#595e66}
+  #controls, #simulation, main[data-theme]{width:min(100% - 32px,800px);margin-inline:auto}
+  #controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-block:32px 18px;font-size:14px}
+  #controls select,#controls button{font:inherit;color:inherit;background:transparent;border:1px solid var(--edge);border-radius:7px;padding:7px 9px;cursor:pointer;min-width:0}
+  #controls select{flex:1 1 210px}
+  #controls option{background:Canvas;color:CanvasText}
+  #controls strong{flex-basis:100%;font-size:18px;font-weight:600}
+  #controls small{font-weight:400;color:var(--quiet);font-size:13px;margin-left:10px}
+  #controls div{display:flex;gap:2px}
+  #controls button{border-color:transparent;font-variant-numeric:tabular-nums}
+  #controls button:is(:hover,[aria-pressed=true]){background:var(--edge)}
+  #controls button:focus-visible{outline:2px solid currentColor}
+  main[data-theme]{width:min(100% - 32px,var(--size,572px));border-radius:12px;outline:1px solid var(--edge)}
+  #simulation{font:13px/1.6 system-ui;color:var(--quiet);padding-block:16px;overflow-wrap:anywhere}
+  @media(max-width:520px){#controls{gap:8px;margin-top:14px}#controls select{flex-basis:100%}}
+</style>
+<header id="controls">
+  <strong>自动设计 <small>离线演示 · 模拟数据</small></strong>
+  <select aria-label="场景"></select>
+  <div aria-label="面板宽度" role="group">
+    <button data-width="260">260</button><button data-width="532">532</button><button data-width="760">760</button>
+  </div>
+  <button id="theme">浅色</button>
+</header>
+<div id="simulation" role="status"></div>
+<script>
+  const main=document.querySelector('main')
+  const controls=document.getElementById('controls')
+  const picker=controls.querySelector('select')
+  const theme=document.getElementById('theme')
+  const widthButtons=controls.querySelectorAll('[data-width]')
+  const receipt=document.getElementById('simulation')
+  main.before(controls)
+  const labels={
+    'strata-stopped':'已停止','strata-running':'运行中','strata-loading':'加载进度',
+    'strata-failed':'加载失败','strata-missing':'未观测',
+    'inference-models':'筛选模型','inference-expired':'读数过期','inference-stopped':'已停止',
+    'inference-loading':'切换中','inference-failed':'重试','gpu-throttle':'单卡降频',
+    'cluster':'多机告警','containers':'按行操作','containers-expired':'列表过期',
+    'settings-static':'静态参数','settings':'回填与联动','storage':'精简指标',
+    'sparkline-corrupt':'缺损趋势','table-corrupt':'缺损表格'
+  }
+  for(const item of window.gallery.cases){
+    picker.add(new Option(item.title+(labels[item.name]?' · '+labels[item.name]:''),item.name))
+  }
+  function openCase(){
+    receipt.textContent=''
+    window.gallery.render(picker.value)
+  }
+  function resizeToPanel(btn){
+    for(const el of widthButtons)el.setAttribute('aria-pressed',String(el===btn))
+    main.style.setProperty('--size',(Number(btn.dataset.width)+40)+'px')
+  }
+  for(const btn of widthButtons)btn.onclick=()=>resizeToPanel(btn)
+  theme.onclick=()=>{
+    const light=main.dataset.theme==='dark'
+    main.style.colorScheme=main.dataset.theme=document.body.dataset.view=light?'light':'dark'
+    theme.textContent=light?'深色':'浅色'
+  }
+  picker.onchange=openCase
+  picker.value='gpu-throttle'
+  resizeToPanel(widthButtons[1])
+  openCase()
+</script>
