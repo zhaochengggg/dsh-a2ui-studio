@@ -78,6 +78,9 @@ try {
   console.log('PASS: normal installation, enabled bundle, loaded web client, machine registration and application-card API');
   // Required on representative Linux CI hosts; optional for local CLI-only runs.
   if(process.env.DSH_SMOKE_PLAYWRIGHT){
+    // A fresh Linux profile may have no default workspace. Without one the
+    // composer mounts read-only, even after the first-run notice is gone.
+    await call('workspace/create',{request:{path:root}});
     await call('machineMgmt/manage',{args:{action:'create',machine_id:'compat-long',machine:{name:'Long computer name '.repeat(5).trim(),connections:[]}}});
     const {verifyHostUi}=await import('./host-ui.mjs');
     const {chromium}=createRequire(import.meta.url)(process.env.DSH_SMOKE_PLAYWRIGHT);
