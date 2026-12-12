@@ -32,6 +32,14 @@ test('npm peer resolution also admits the actual prereleases bundled by the test
   assert.ok(semver.satisfies('3.20.0-alpha.1',peers['@deepseek-ai/schemastery']));
 });
 
+test('market Git installs build the same entry points as the release package', async () => {
+  const pkg=await readManifest();
+  // pnpm prepares a Git dependency before applying the package files list.
+  // A prepack-only script leaves a successful install with missing modules.
+  assert.equal(pkg.scripts.prepare,'npm run build');
+  for(const dir of ['lib','machines/lib','apps/lib']) assert.ok(pkg.files.includes(dir),dir);
+});
+
 test('one standalone bundle, without migration utilities or legacy packages', async () => {
   const pkg=await readManifest();
   assert.equal(pkg.name,'dsh-control-studio');

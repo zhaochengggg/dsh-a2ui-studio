@@ -12,7 +12,13 @@ Follow the [download, checksum, and installation steps](../README.md#install). R
 
 `--allow-build=esbuild` permits that dependency's installation script for the extension builder, not arbitrary dependency scripts. The command was verified with pnpm 11. For older pnpm, follow its instructions to approve esbuild in the profile and retry. Review the package source before allowing scripts.
 
-Use the release `.tgz`, not GitHub's source archive or a git package specifier. npm distribution is not currently provided.
+Use the release `.tgz`, not GitHub's source archive. npm distribution is not currently provided.
+
+## Installing from Git
+
+Some DSH markets install a pinned Git commit rather than the release archive. Git commits through the `v0.3.5` tag lack the `prepare` build hook: use the prebuilt release asset for those versions. A successful package download alone does not mean the plugin can load.
+
+For newer commits with `prepare`, pnpm builds the plugin during installation. Review the source first. If DSH asks for build approval, approve only the exact trusted plugin source and commit shown by pnpm, and `esbuild` if required, then retry. This runs code on the host. If you prefer not to build from source, use the release package above. See [DSH's packaging guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md).
 
 ## Card generation
 

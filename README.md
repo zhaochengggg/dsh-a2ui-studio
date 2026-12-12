@@ -79,7 +79,7 @@ dsh plugin --profile web add ./dsh-control-studio-0.3.5.tgz --allow-build=esbuil
 dsh --profile web --dump-config
 ```
 
-Restart DSH and refresh the browser. Replace `web` with your profile name if needed. This is **one package**; no legacy plugins are required. Use the release tarball, not a git install. `--allow-build=esbuild` approves the extension builder's dependency script; see [setup and permissions](docs/setup.md) before enabling execution.
+Restart DSH and refresh the browser. Replace `web` with your profile name if needed. This is **one package**; no legacy plugins are required. Prefer the release tarball. `--allow-build=esbuild` approves the extension builder's dependency script. For Git-based markets, see [source builds and permissions](docs/setup.md#installing-from-git).
 
 ## Start with a read-only card
 

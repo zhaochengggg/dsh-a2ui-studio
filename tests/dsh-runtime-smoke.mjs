@@ -57,10 +57,19 @@ try {
   }
   assert.match(html??'',/dsh-control-studio/,'Web UI did not advertise the installed Client plugin');
   const catalog='/app-card-extensions/catalog.json';
-  if(cookie)assert.ok([401,403].includes((await fetchLocal(catalog)).status),'Anonymous catalog access must be denied');
-  const catalogResponse=await fetchLocal(catalog,{headers:cookie?{cookie}:{}});
+  // DSH can serve the HTML shell before the plugin registers its routes.
+  // Check admission only after the authenticated endpoint is actually live.
+  const readCatalog=()=>fetchLocal(catalog,{headers:cookie?{cookie}:{}});
+  let catalogResponse=await readCatalog();
+  while(Date.now()<expires && server.exitCode===null &&
+        (catalogResponse.status===404 || (catalogResponse.ok && catalogResponse.headers.get('content-type')?.startsWith('text/html')))){
+    await catalogResponse.body?.cancel();
+    await delay(175);
+    catalogResponse=await readCatalog();
+  }
   assert.equal(catalogResponse.status,200,'Application extensions must load');
   assert.match((await catalogResponse.json()).generation,/^[a-f0-9]{64}$/);
+  if(cookie)assert.ok([401,403].includes((await fetchLocal(catalog)).status),'Anonymous catalog access must be denied');
   const call=async(method,args)=>{
     const r=await fetchLocal(`/api/${method}`,{method:'POST',headers:{'content-type':'application/json',origin:base,...cookie?{cookie}:{}},
       body:JSON.stringify({type:'client-request',rpcId:randomUUID(),method,payload:{args}})});

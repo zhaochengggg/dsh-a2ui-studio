@@ -82,4 +82,8 @@ npm pack
 
 预构建包包含运行产物与 skills。自定义卡片扩展控制器位于安装包内 `apps/lib/extensionctl.js`，示例位于 `apps/examples/extensions/range/`。构建扩展不需要修改或重启宿主插件。
 
-目前分发方式为预构建 tgz；不要把源码仓库当作可直接 git 安装的包。官方安装机制见 [DSH 插件打包文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md)。
+## 从 Git 安装
+
+部分市场安装的是指定提交的 Git 源码。到 `v0.3.5` 标签为止，Git 源码缺少 `prepare` 构建步骤，下载成功也可能无法加载。安装这些版本请使用 Release 附件里的预构建 `.tgz`，不要选 GitHub 自动生成的源码压缩包。
+
+后续包含 `prepare` 的提交会在安装时编译插件。构建会在宿主机执行代码；如果 DSH 提示授权，请核实来源，只批准 pnpm 列出的可信插件仓库及具体提交，必要时再批准 `esbuild`，然后重试。不想从源码构建时，请用上面的预构建包。参见 [DSH 插件打包文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.md)。

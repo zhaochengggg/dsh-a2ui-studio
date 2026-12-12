@@ -79,7 +79,7 @@ dsh plugin --profile web add ./dsh-control-studio-0.3.5.tgz --allow-build=esbuil
 dsh --profile web --dump-config
 ```
 
-重启 DSH、刷新浏览器。`web` 按实际 profile 名称替换。只需这一个包，不需要旧的两个插件。当前使用预构建 tgz 分发，不要直接用 git 安装；尚未发布 npm 包。`--allow-build=esbuild` 仅批准扩展构建器需要的依赖脚本。
+重启 DSH、刷新浏览器。`web` 按实际 profile 名称替换。只需这一个包，不需要旧的两个插件。推荐使用预构建包；`--allow-build=esbuild` 仅批准扩展构建器需要的依赖脚本。市场若显示 Git 来源，请先看[源码构建与授权](docs/setup.zh-CN.md#从-git-安装)。
 
 ## 第一次建议先做只读面板
 
