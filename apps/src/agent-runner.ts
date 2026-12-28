@@ -77,9 +77,19 @@ export class AppAgentRunner {
           return next()
         })
         const setup = scope.inject(['tools'], async (toolCtx) => {
-          const tools = toolCtx.tools as typeof toolCtx.tools & { presentAs?: (mode: 'native') => void }
+          const tools = toolCtx.tools as typeof toolCtx.tools & {
+            setRoot?: (registry: unknown) => void
+            presentAs?: (mode: 'native') => void
+          }
           const { provider, model } = this.agentOptions
-          if (typeof tools.setExecutor === 'function') {
+          if (typeof tools.setRoot === 'function') {
+            // 0.4 replaced executors with scoped registries. Do not inherit a PTC
+            // root or import its replacement on a 0.2/0.3 host.
+            const pipeline = '@deepseek-ai/dsh-tools/pipeline'
+            const { NativeToolRegistry } = await import(pipeline)
+            if (provider !== undefined && model !== undefined) installModelSelection(scope)
+            tools.setRoot(new NativeToolRegistry())
+          } else if (typeof tools.setExecutor === 'function') {
             if (provider !== undefined && model !== undefined) installModelSelection(scope)
             // The new host selects an executor independently of the tool registry.
             // Install native execution only for this agent, even if the parent uses PTC.

@@ -4,7 +4,7 @@
 
 把机器和应用交给 DeepSeek Harness 中的 Agent 管理。你交代目标与需求，Agent 可以完成机器登记、应用调查、知识记录和专属界面生成；插件把这些成果留给下一次使用。
 
-[English](README.md) · [下载 v0.3.5](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.5) · [安装与维护](docs/setup.zh-CN.md) · [完整使用故事](docs/story.md)
+[English](README.md) · [下载 v0.3.6](https://github.com/zhaochengggg/dsh-a2ui-studio/releases/tag/v0.3.6) · [安装与维护](docs/setup.zh-CN.md) · [完整使用故事](docs/story.md)
 
 ## 1. 交代目标，Agent 完成纳管
 
@@ -58,24 +58,24 @@ Agent 读取应用、记录用途与位置，再提出适合这个应用的卡�
 
 原名 DSH Control Studio。安装包和插件标识暂时保留 `dsh-control-studio`，保证已有安装兼容；本次展示名称变更无需迁移数据或重新安装。
 
-**当前为预发布版。** v0.3.5 支持 DSH 0.2（从 `0.2.1-alpha.1` 起）和 0.3（从 `0.3.0-alpha.1` 起）。实测版本见[兼容测试矩阵](docs/compatibility.md)，另见 [Windows 安装与能力边界](docs/windows.md)。非 DeepSeek 官方插件。
+**当前为预发布版。** v0.3.6 支持 DSH 0.2（从 `0.2.1-alpha.1` 起）、0.3（从 `0.3.0-alpha.1` 起）和 0.4（从 `0.4.0-alpha.1` 起）。实测版本见[兼容测试矩阵](docs/compatibility.md)，另见 [Windows 安装与能力边界](docs/windows.md)。非 DeepSeek 官方插件。
 
-编辑自动设计 v2 卡片前，请确保宿主和客户端都加载了 v0.3.5 插件。安装后重启 DSH，并彻底刷新网页或重启桌面应用。已有 v1 卡片和自由设计卡片无需迁移。
+编辑自动设计 v2 卡片前，请确保宿主和客户端都加载了 v0.3.6 插件。安装后重启 DSH，并彻底刷新网页或重启桌面应用。已有 v1 卡片和自由设计卡片无需迁移。
 
 先下载并校验：
 
 ```sh
-curl -fL -o dsh-control-studio-0.3.5.tgz \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.5/dsh-control-studio-0.3.5.tgz
+curl -fL -o dsh-control-studio-0.3.6.tgz \
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.6/dsh-control-studio-0.3.6.tgz
 curl -fL -o SHA256SUMS \
-  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.5/SHA256SUMS
+  https://github.com/zhaochengggg/dsh-a2ui-studio/releases/download/v0.3.6/SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
 确认输出 `OK` 后，以运行 DSH 的用户安装：
 
 ```sh
-dsh plugin --profile web add ./dsh-control-studio-0.3.5.tgz --allow-build=esbuild
+dsh plugin --profile web add ./dsh-control-studio-0.3.6.tgz --allow-build=esbuild
 dsh --profile web --dump-config
 ```
 
